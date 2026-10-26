@@ -113,7 +113,7 @@ input:focus, select:focus, textarea:focus { outline: 2px solid var(--rojo); bord
   .user-box { margin-left: auto; gap: 8px; }
   .user-info { font-size: 11px; }
   .btn-white { padding: 7px 12px; font-size: 13px; }
-  .menu { gap: 18px; overflow-x: auto; padding-bottom: 8px; }
+  .menu { gap: 8px 18px; flex-wrap: wrap; padding-bottom: 8px; }
   .menu a { font-size: 15px; white-space: nowrap; }
   .container { padding: 16px 12px; }
   .card { padding: 16px; }
@@ -132,6 +132,9 @@ input:focus, select:focus, textarea:focus { outline: 2px solid var(--rojo); bord
   .tabla td.vacio::before { content: none; }
   .tabla tr:has(.vacio) { display: block; }
 }
+
+/* ================= INFORMES OEA ================= */
+.seccion { margin: 34px 0 0; font-size: 22px; padding-top: 22px; border-top: 3px solid var(--rojo); }
 
 /* ================= CONTRASEÑA ================= */
 .link-olvido { text-align: center; color: var(--rojo); font-size: 14px; font-weight: 600; cursor: pointer; text-decoration: underline; }
