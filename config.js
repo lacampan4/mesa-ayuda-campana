@@ -26,6 +26,6 @@ const WHATSAPP = {
 };
 
 const TECNICOS = ["Mateo", "Oscar", "Esteban", "Santiago"];
-const TIPOS = ["Hardware", "Software", "Red / Internet", "Impresoras", "Correo", "Usuarios y accesos", "Telefonía", "Otro"];
+const TIPOS = ["General", "Facturación Electrónica", "SAP", "Oportunidad de mejora", "Otro"];
 const PRIORIDADES = ["Baja", "Media", "Alta", "Crítica"];
 const ESTADOS = ["Abierto", "En proceso", "En espera", "Resuelto", "Cerrado"];

@@ -33,6 +33,7 @@ returns boolean language sql immutable as $$
   select lower(trim(correo)) in (
     'sistemas@lacampana.co',
     'sistemasnogalescampana@gmail.com',
+    'lilianaibanez@lacampana.co',
     'campsistem789@gmail.com'
   );
 $$;
