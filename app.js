@@ -1,0 +1,307 @@
+const db = supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+const $ = (id) => document.getElementById(id);
+
+let perfil = null;        // datos del usuario logueado
+let tickets = [];         // tickets cargados
+let soloMios = false;
+
+// ---------------- Utilidades ----------------
+const esc = (t) => String(t ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const fecha = (f) => f ? new Date(f).toLocaleString("es-CO", { timeZone: "America/Bogota", dateStyle: "short", timeStyle: "short" }) : "—";
+const cls = (t) => String(t).replace(/\s+/g, "-");
+const badgeP = (p) => `<span class="badge p-${cls(p)}">${esc(p)}</span>`;
+const badgeE = (e) => `<span class="badge e-${cls(e)}">${esc(e)}</span>`;
+const opciones = (sel, lista, primero) => { sel.innerHTML = (primero ? `<option value="">${primero}</option>` : "") + lista.map((x) => `<option>${esc(x)}</option>`).join(""); };
+function aviso(texto) { const t = $("toast"); t.textContent = texto; t.classList.remove("hidden"); clearTimeout(t._t); t._t = setTimeout(() => t.classList.add("hidden"), 3500); }
+function msg(el, texto, tipo) { el.textContent = texto; el.className = "msg " + (tipo || ""); }
+// Pone el título de cada columna en sus celdas (para verlas como tarjetas en celular)
+function etiquetar(tabla) {
+  const titulos = [...tabla.querySelectorAll("th")].map((th) => th.textContent);
+  tabla.querySelectorAll("tr").forEach((tr) => tr.querySelectorAll("td").forEach((td, i) => td.dataset.label = titulos[i] || ""));
+}
+function mostrar(vista) { ["vistaAuth", "vistaUsuario", "vistaAdmin"].forEach((v) => $(v).classList.toggle("hidden", v !== vista)); }
+
+// ---------------- Inicio ----------------
+opciones($("selSede"), SEDES, "Selecciona tu sede");
+opciones($("selTipo"), TIPOS, "Selecciona");
+opciones($("selPrioridad"), PRIORIDADES, "Selecciona");
+opciones($("selTecnico"), TECNICOS, "Selecciona a quién va dirigido");
+opciones($("fEstado"), ESTADOS, "Todos los estados");
+opciones($("fPrioridad"), PRIORIDADES, "Todas las prioridades");
+opciones($("fTipo"), TIPOS, "Todos los tipos");
+opciones($("fTecnico"), TECNICOS, "Todos los técnicos");
+opciones($("fSede"), SEDES, "Todas las sedes");
+
+db.auth.onAuthStateChange((_evento, sesion) => { setTimeout(() => cargarSesion(sesion), 0); });
+
+async function cargarSesion(sesion) {
+  if (!sesion) { perfil = null; $("userBox").classList.add("hidden"); $("menu").innerHTML = ""; mostrar("vistaAuth"); return; }
+  const { data, error } = await db.from("perfiles").select("*").eq("id", sesion.user.id).single();
+  if (error) { aviso("No se encontró tu perfil: " + error.message); return; }
+  perfil = data;
+  $("userName").textContent = perfil.nombre;
+  $("userSede").textContent = perfil.sede + (perfil.rol === "admin" ? " · Administrador" : "");
+  $("userBox").classList.remove("hidden");
+
+  if (perfil.rol === "admin") {
+    $("menu").innerHTML = `<a class="active" data-ir="tickets">Tickets</a><a data-ir="informes">Informes</a><a data-ir="nuevo">Crear ticket</a>`;
+    mostrar("vistaAdmin"); cargarTicketsAdmin(); escucharTiempoReal();
+  } else {
+    $("menu").innerHTML = `<a class="active">Mis tickets</a>`;
+    mostrar("vistaUsuario"); cargarMisTickets();
+  }
+}
+
+// ---------------- Login / Registro ----------------
+document.querySelectorAll("[data-tab]").forEach((b) => b.onclick = () => {
+  document.querySelectorAll("[data-tab]").forEach((x) => x.classList.toggle("active", x === b));
+  $("formLogin").classList.toggle("hidden", b.dataset.tab !== "login");
+  $("formRegistro").classList.toggle("hidden", b.dataset.tab !== "registro");
+  msg($("authMsg"), "");
+});
+
+$("formLogin").onsubmit = async (e) => {
+  e.preventDefault();
+  const f = new FormData(e.target);
+  msg($("authMsg"), "Ingresando...");
+  const { error } = await db.auth.signInWithPassword({ email: f.get("email"), password: f.get("password") });
+  if (error) msg($("authMsg"), error.message === "Invalid login credentials" ? "Correo o contraseña incorrectos" : error.message, "error");
+  else msg($("authMsg"), "");
+};
+
+$("formRegistro").onsubmit = async (e) => {
+  e.preventDefault();
+  const f = new FormData(e.target);
+  msg($("authMsg"), "Creando cuenta...");
+  const { data, error } = await db.auth.signUp({
+    email: f.get("email"), password: f.get("password"),
+    options: { data: { nombre: f.get("nombre").trim(), sede: f.get("sede") } },
+  });
+  if (error) return msg($("authMsg"), error.message, "error");
+  e.target.reset();
+  if (!data.session) msg($("authMsg"), "Cuenta creada. Revisa tu correo para confirmarla y luego ingresa.", "ok");
+};
+
+$("btnSalir").onclick = () => db.auth.signOut();
+
+// ---------------- WHATSAPP ----------------
+const ICONO_WA = `<svg viewBox="0 0 24 24"><path d="M12 2a10 10 0 0 0-8.6 15.1L2 22l5-1.3A10 10 0 1 0 12 2zm0 18.2a8.2 8.2 0 0 1-4.2-1.2l-.3-.2-3 .8.8-2.9-.2-.3A8.2 8.2 0 1 1 12 20.2zm4.5-6.1c-.2-.1-1.5-.7-1.7-.8s-.4-.1-.6.1-.7.8-.8 1-.3.2-.5.1a6.7 6.7 0 0 1-3.3-2.9c-.3-.4.2-.4.7-1.3.1-.2 0-.3 0-.4l-.8-1.8c-.2-.5-.4-.4-.6-.4h-.5a1 1 0 0 0-.7.3 3 3 0 0 0-.9 2.2 5.2 5.2 0 0 0 1.1 2.7 11.8 11.8 0 0 0 4.5 4c1.7.7 2.3.8 3.2.6a2.7 2.7 0 0 0 1.8-1.2 2.2 2.2 0 0 0 .1-1.3c0-.1-.2-.2-.4-.3z"/></svg>`;
+
+function linkWhatsApp(t) {
+  const numero = String(WHATSAPP[t.asignado_a] || "").replace(/\D/g, "");
+  if (numero.length < 10) return null; // número no configurado en config.js
+  const texto =
+`*Mesa de Ayuda La Campana*
+*Ticket #${t.id}*
+
+*Solicitante:* ${t.solicitante}
+*Sede:* ${t.sede}
+*Fecha:* ${fecha(t.creado_en)}
+*Tipo:* ${t.tipo}
+*Prioridad:* ${t.prioridad}
+*Asunto:* ${t.asunto}
+
+*Descripción:*
+${t.descripcion}`;
+  return `https://wa.me/${numero}?text=${encodeURIComponent(texto)}`;
+}
+
+function mostrarWhatsApp(t) {
+  const url = linkWhatsApp(t);
+  $("waBox").innerHTML = url
+    ? `<p>Ticket <b>#${t.id}</b> registrado. Si quieres, avísale también a <b>${esc(t.asignado_a)}</b> por WhatsApp con el reporte del caso:</p>
+       <a class="btn-wa" href="${url}" target="_blank" rel="noopener">${ICONO_WA} Enviar a ${esc(t.asignado_a)} por WhatsApp</a>`
+    : `<p>Ticket <b>#${t.id}</b> registrado. (El WhatsApp de ${esc(t.asignado_a)} no está configurado.)</p>`;
+  $("waBox").classList.remove("hidden");
+}
+
+// ---------------- MÓDULO USUARIO ----------------
+$("formTicket").onsubmit = async (e) => {
+  e.preventDefault();
+  $("waBox").classList.add("hidden");
+  const btn = e.target.querySelector("button"); btn.disabled = true;
+  const f = Object.fromEntries(new FormData(e.target));
+  const { data, error } = await db.from("tickets").insert({
+    asunto: f.asunto.trim(), descripcion: f.descripcion.trim(), tipo: f.tipo, prioridad: f.prioridad, asignado_a: f.asignado_a,
+  }).select().single();
+  btn.disabled = false;
+  if (error) return msg($("ticketMsg"), "Error: " + error.message, "error");
+  e.target.reset();
+  msg($("ticketMsg"), `Ticket #${data.id} creado el ${fecha(data.creado_en)}`, "ok");
+  mostrarWhatsApp(data);
+  cargarMisTickets();
+};
+
+async function cargarMisTickets() {
+  const { data, error } = await db.from("tickets").select("*").eq("usuario_id", perfil.id).order("creado_en", { ascending: false });
+  if (error) return aviso(error.message);
+  $("tablaMisTickets").innerHTML = `<tr><th>No.</th><th>Fecha</th><th>Asunto</th><th>Tipo</th><th>Prioridad</th><th>Asignado</th><th>Estado</th><th>Solución</th></tr>` +
+    (data.length ? data.map((t) => `<tr>
+      <td><b>#${t.id}</b></td><td>${fecha(t.creado_en)}</td><td>${esc(t.asunto)}</td><td>${esc(t.tipo)}</td>
+      <td>${badgeP(t.prioridad)}</td>
+      <td>${esc(t.asignado_a)}${!t.resuelto_en && linkWhatsApp(t) ? `<br><a class="btn-wa mini" href="${linkWhatsApp(t)}" target="_blank" rel="noopener">${ICONO_WA} WhatsApp</a>` : ""}</td>
+      <td>${badgeE(t.estado)}</td>
+      <td>${t.solucion ? esc(t.solucion) + `<br><small>${fecha(t.resuelto_en)}</small>` : "—"}</td></tr>`).join("")
+      : `<tr><td colspan="8" class="vacio">Aún no has creado tickets</td></tr>`);
+  etiquetar($("tablaMisTickets"));
+}
+
+// ---------------- MÓDULO ADMINISTRADOR ----------------
+$("menu").addEventListener("click", (e) => {
+  const ir = e.target.dataset.ir; if (!ir) return;
+  document.querySelectorAll("#menu a").forEach((a) => a.classList.toggle("active", a === e.target));
+  if (ir === "nuevo") { mostrar("vistaUsuario"); cargarMisTickets(); return; }
+  mostrar("vistaAdmin"); verPestanaAdmin(ir);
+});
+document.querySelectorAll("[data-admin]").forEach((b) => b.onclick = () => verPestanaAdmin(b.dataset.admin));
+
+function verPestanaAdmin(p) {
+  document.querySelectorAll("[data-admin]").forEach((x) => x.classList.toggle("active", x.dataset.admin === p));
+  $("adminTickets").classList.toggle("hidden", p !== "tickets");
+  $("adminInformes").classList.toggle("hidden", p !== "informes");
+  if (p === "informes") generarInforme();
+}
+
+async function cargarTicketsAdmin() {
+  const { data, error } = await db.from("tickets").select("*").order("creado_en", { ascending: false });
+  if (error) return aviso(error.message);
+  tickets = data; pintarTablaAdmin();
+}
+
+const ordenPrioridad = { "Crítica": 0, "Alta": 1, "Media": 2, "Baja": 3 };
+function pintarTablaAdmin() {
+  const q = $("fBuscar").value.toLowerCase();
+  const miNombre = TECNICOS.find((n) => perfil.nombre.toLowerCase().includes(n.toLowerCase()));
+  const lista = tickets.filter((t) =>
+    (!q || `#${t.id} ${t.asunto} ${t.solicitante} ${t.descripcion}`.toLowerCase().includes(q)) &&
+    (!$("fEstado").value || t.estado === $("fEstado").value) &&
+    (!$("fPrioridad").value || t.prioridad === $("fPrioridad").value) &&
+    (!$("fTipo").value || t.tipo === $("fTipo").value) &&
+    (!$("fTecnico").value || t.asignado_a === $("fTecnico").value) &&
+    (!$("fSede").value || t.sede === $("fSede").value) &&
+    (!soloMios || t.asignado_a === miNombre)
+  );
+  // Pendientes primero, ordenados por prioridad y luego por fecha
+  const cerrado = (t) => ["Resuelto", "Cerrado"].includes(t.estado) ? 1 : 0;
+  lista.sort((a, b) => cerrado(a) - cerrado(b) || ordenPrioridad[a.prioridad] - ordenPrioridad[b.prioridad] || new Date(b.creado_en) - new Date(a.creado_en));
+
+  $("tablaAdmin").innerHTML = `<tr><th>No.</th><th>Fecha / hora</th><th>Solicitante</th><th>Sede</th><th>Asunto</th><th>Tipo</th><th>Prioridad</th><th>Asignado</th><th>Estado</th></tr>` +
+    (lista.length ? lista.map((t) => `<tr class="click" data-id="${t.id}">
+      <td><b>#${t.id}</b></td><td>${fecha(t.creado_en)}</td><td>${esc(t.solicitante)}</td><td>${esc(t.sede)}</td>
+      <td>${esc(t.asunto)}</td><td>${esc(t.tipo)}</td><td>${badgeP(t.prioridad)}</td><td>${esc(t.asignado_a)}</td><td>${badgeE(t.estado)}</td></tr>`).join("")
+      : `<tr><td colspan="9" class="vacio">No hay tickets con esos filtros</td></tr>`);
+  etiquetar($("tablaAdmin"));
+}
+["fBuscar", "fEstado", "fPrioridad", "fTipo", "fTecnico", "fSede"].forEach((id) => $(id).addEventListener("input", pintarTablaAdmin));
+$("btnSoloMios").onclick = (e) => { soloMios = !soloMios; e.target.classList.toggle("on", soloMios); pintarTablaAdmin(); };
+$("tablaAdmin").onclick = (e) => { const tr = e.target.closest("tr[data-id]"); if (tr) abrirTicket(+tr.dataset.id); };
+
+// ----- Detalle y gestión del ticket -----
+function abrirTicket(id) {
+  const t = tickets.find((x) => x.id === id);
+  const sel = (name, lista, val) => `<select name="${name}">${lista.map((x) => `<option ${x === val ? "selected" : ""}>${esc(x)}</option>`).join("")}</select>`;
+  $("modalContenido").innerHTML = `
+    <h2 class="card-title">Ticket #${t.id} · ${esc(t.asunto)}</h2>
+    <div class="detalle">
+      <div><span>Solicitante</span>${esc(t.solicitante)}</div>
+      <div><span>Correo</span>${esc(t.email)}</div>
+      <div><span>Sede</span>${esc(t.sede)}</div>
+      <div><span>Creado</span>${fecha(t.creado_en)}</div>
+      <div><span>Última actualización</span>${fecha(t.actualizado_en)}</div>
+      <div><span>Resuelto</span>${fecha(t.resuelto_en)}</div>
+    </div>
+    <div class="descripcion">${esc(t.descripcion)}</div>
+    <form class="form" id="formGestion">
+      <div class="row">
+        <label>Estado${sel("estado", ESTADOS, t.estado)}</label>
+        <label>Prioridad${sel("prioridad", PRIORIDADES, t.prioridad)}</label>
+      </div>
+      <div class="row">
+        <label>Tipo${sel("tipo", TIPOS, t.tipo)}</label>
+        <label>Asignado a${sel("asignado_a", TECNICOS, t.asignado_a)}</label>
+      </div>
+      <label>Solución / respuesta al usuario<textarea name="solucion" rows="4">${esc(t.solucion || "")}</textarea></label>
+      <button class="btn btn-red btn-block">Guardar cambios</button>
+    </form>`;
+  $("modal").classList.remove("hidden");
+  $("formGestion").onsubmit = async (e) => {
+    e.preventDefault();
+    const cambios = Object.fromEntries(new FormData(e.target));
+    const { error } = await db.from("tickets").update(cambios).eq("id", t.id);
+    if (error) return aviso("Error: " + error.message);
+    aviso(`Ticket #${t.id} actualizado`); cerrarModal(); cargarTicketsAdmin();
+  };
+}
+function cerrarModal() { $("modal").classList.add("hidden"); }
+$("modalCerrar").onclick = cerrarModal;
+$("modal").onclick = (e) => { if (e.target.id === "modal") cerrarModal(); };
+
+// ----- Tiempo real: avisar cuando llega un ticket nuevo -----
+let canal = null;
+function escucharTiempoReal() {
+  if (canal) return;
+  canal = db.channel("tickets-admin")
+    .on("postgres_changes", { event: "*", schema: "public", table: "tickets" }, (p) => {
+      if (p.eventType === "INSERT") aviso(`Nuevo ticket #${p.new.id} (${p.new.prioridad}) de ${p.new.solicitante}`);
+      cargarTicketsAdmin();
+    }).subscribe();
+}
+
+// ---------------- INFORMES ----------------
+function ticketsDelPeriodo() {
+  const d = $("rDesde").value, h = $("rHasta").value;
+  return tickets.filter((t) => {
+    const f = new Date(t.creado_en);
+    return (!d || f >= new Date(d + "T00:00:00")) && (!h || f <= new Date(h + "T23:59:59"));
+  });
+}
+
+function contar(lista, campo, base) {
+  const c = Object.fromEntries((base || []).map((k) => [k, 0]));
+  lista.forEach((t) => (c[t[campo]] = (c[t[campo]] || 0) + 1));
+  return Object.entries(c).sort((a, b) => b[1] - a[1]);
+}
+
+function grafico(titulo, datos, total) {
+  return `<div class="card"><h3 class="card-title">${titulo}</h3>` + datos.map(([k, v]) => `
+    <div class="barra"><div class="barra-top"><span>${esc(k)}</span><b>${v} (${total ? Math.round((v / total) * 100) : 0}%)</b></div>
+    <div class="barra-bg"><div class="barra-fill" style="width:${total ? (v / total) * 100 : 0}%"></div></div></div>`).join("") + `</div>`;
+}
+
+function generarInforme() {
+  const lista = ticketsDelPeriodo();
+  const total = lista.length;
+  const resueltos = lista.filter((t) => t.resuelto_en);
+  const pendientes = total - resueltos.length;
+  const criticos = lista.filter((t) => t.prioridad === "Crítica" && !t.resuelto_en).length;
+  const horas = resueltos.length ? resueltos.reduce((s, t) => s + (new Date(t.resuelto_en) - new Date(t.creado_en)), 0) / resueltos.length / 36e5 : 0;
+
+  $("kpis").innerHTML = `
+    <div class="kpi"><b>${total}</b><span>Tickets en el periodo</span></div>
+    <div class="kpi"><b>${pendientes}</b><span>Pendientes</span></div>
+    <div class="kpi"><b>${resueltos.length}</b><span>Resueltos / cerrados</span></div>
+    <div class="kpi"><b>${criticos}</b><span>Críticos sin resolver</span></div>
+    <div class="kpi"><b>${horas.toFixed(1)} h</b><span>Tiempo promedio de solución</span></div>`;
+
+  const resueltosPorTecnico = contar(resueltos, "asignado_a", TECNICOS);
+  $("graficos").innerHTML =
+    grafico("Por estado", contar(lista, "estado", ESTADOS), total) +
+    grafico("Por prioridad", contar(lista, "prioridad", PRIORIDADES), total) +
+    grafico("Por tipo de caso", contar(lista, "tipo"), total) +
+    grafico("Asignados por técnico", contar(lista, "asignado_a", TECNICOS), total) +
+    grafico("Resueltos por técnico", resueltosPorTecnico, resueltos.length) +
+    grafico("Por sede", contar(lista, "sede"), total);
+}
+$("btnInforme").onclick = generarInforme;
+
+$("btnCSV").onclick = () => {
+  const cols = ["id", "creado_en", "solicitante", "email", "sede", "asunto", "descripcion", "tipo", "prioridad", "asignado_a", "estado", "solucion", "resuelto_en"];
+  const titulos = ["No.", "Fecha creación", "Solicitante", "Correo", "Sede", "Asunto", "Descripción", "Tipo", "Prioridad", "Asignado a", "Estado", "Solución", "Fecha solución"];
+  const celda = (v) => `"${String(v ?? "").replace(/"/g, '""')}"`;
+  const filas = ticketsDelPeriodo().map((t) => cols.map((c) => celda(c.endsWith("_en") ? fecha(t[c]) : t[c])).join(";"));
+  const csv = "﻿" + [titulos.map(celda).join(";"), ...filas].join("\r\n");
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
+  a.download = `informe_mesa_ayuda_${new Date().toISOString().slice(0, 10)}.csv`;
+  a.click();
+};

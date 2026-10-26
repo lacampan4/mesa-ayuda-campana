@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Mesa de Ayuda | La Campana</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+
+  <header class="topbar">
+    <div class="topbar-inner">
+      <a class="logo" href="#">
+        <span class="logo-icon"></span>
+        <span class="logo-text"><small>la</small>campana<em>servicios de acero</em></span>
+      </a>
+      <nav class="menu" id="menu"></nav>
+      <div class="user-box hidden" id="userBox">
+        <div class="user-info"><strong id="userName"></strong><span id="userSede"></span></div>
+        <button class="btn btn-white" id="btnSalir">Salir</button>
+      </div>
+    </div>
+  </header>
+
+  <!-- ================= LOGIN / REGISTRO ================= -->
+  <section id="vistaAuth" class="vista hero">
+    <div class="hero-title">
+      <h1>MESA DE<br />AYUDA</h1>
+      <p>Soporte de Sistemas · La Campana</p>
+    </div>
+    <div class="card auth-card">
+      <div class="tabs">
+        <button class="tab active" data-tab="login">Ingresar</button>
+        <button class="tab" data-tab="registro">Registrarme</button>
+      </div>
+
+      <form id="formLogin" class="form">
+        <label>Correo<input type="email" name="email" required /></label>
+        <label>Contraseña<input type="password" name="password" required /></label>
+        <button class="btn btn-red btn-block">Ingresar</button>
+      </form>
+
+      <form id="formRegistro" class="form hidden">
+        <label>Nombre completo<input name="nombre" required /></label>
+        <label>Sede<select name="sede" id="selSede" required></select></label>
+        <label>Correo<input type="email" name="email" required /></label>
+        <label>Contraseña (mínimo 6)<input type="password" name="password" minlength="6" required /></label>
+        <button class="btn btn-red btn-block">Crear cuenta</button>
+      </form>
+      <p class="msg" id="authMsg"></p>
+    </div>
+  </section>
+
+  <!-- ================= MÓDULO USUARIO ================= -->
+  <section id="vistaUsuario" class="vista hidden container">
+    <div class="grid-2">
+      <div class="card">
+        <h2 class="card-title">Crear ticket</h2>
+        <form id="formTicket" class="form">
+          <label>Asunto<input name="asunto" maxlength="120" required placeholder="Ej: No enciende el computador" /></label>
+          <div class="row">
+            <label>Tipo de caso<select name="tipo" id="selTipo" required></select></label>
+            <label>Prioridad<select name="prioridad" id="selPrioridad" required></select></label>
+          </div>
+          <label>Asignar a<select name="asignado_a" id="selTecnico" required></select></label>
+          <label>Descripción<textarea name="descripcion" rows="5" required placeholder="Describe el problema con detalle"></textarea></label>
+          <button class="btn btn-red btn-block">Enviar ticket</button>
+          <p class="msg" id="ticketMsg"></p>
+        </form>
+        <div class="wa-box hidden" id="waBox"></div>
+      </div>
+      <div class="card">
+        <h2 class="card-title">Mis tickets</h2>
+        <div class="table-wrap"><table class="tabla" id="tablaMisTickets"></table></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================= MÓDULO ADMINISTRADOR ================= -->
+  <section id="vistaAdmin" class="vista hidden container">
+    <div class="tabs tabs-admin">
+      <button class="tab active" data-admin="tickets">Tickets</button>
+      <button class="tab" data-admin="informes">Informes</button>
+    </div>
+
+    <div id="adminTickets" class="card">
+      <div class="filtros">
+        <input id="fBuscar" placeholder="Buscar asunto, solicitante, No..." />
+        <select id="fEstado"><option value="">Todos los estados</option></select>
+        <select id="fPrioridad"><option value="">Todas las prioridades</option></select>
+        <select id="fTipo"><option value="">Todos los tipos</option></select>
+        <select id="fTecnico"><option value="">Todos los técnicos</option></select>
+        <select id="fSede"><option value="">Todas las sedes</option></select>
+        <button class="btn btn-gray" id="btnSoloMios">Solo los míos</button>
+      </div>
+      <div class="table-wrap"><table class="tabla" id="tablaAdmin"></table></div>
+    </div>
+
+    <div id="adminInformes" class="hidden">
+      <div class="card filtros">
+        <label>Desde<input type="date" id="rDesde" /></label>
+        <label>Hasta<input type="date" id="rHasta" /></label>
+        <button class="btn btn-red" id="btnInforme">Generar informe</button>
+        <button class="btn btn-green" id="btnCSV">Descargar Excel (CSV)</button>
+      </div>
+      <div class="kpis" id="kpis"></div>
+      <div class="grid-3" id="graficos"></div>
+    </div>
+  </section>
+
+  <!-- ================= VENTANA DETALLE TICKET (admin) ================= -->
+  <div class="modal hidden" id="modal">
+    <div class="modal-box card">
+      <button class="modal-close" id="modalCerrar">×</button>
+      <div id="modalContenido"></div>
+    </div>
+  </div>
+
+  <div class="toast hidden" id="toast"></div>
+
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
+  <script src="config.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

@@ -1,0 +1,44 @@
+MESA DE AYUDA LA CAMPANA - PASO A PASO
+=======================================
+
+PASO 1 - Base de datos (Supabase)
+  1. Entra a https://supabase.com y crea un proyecto.
+  2. Menú izquierdo > SQL Editor > New query.
+  3. Pega todo el contenido de 1_supabase.sql y presiona "Run".
+  4. (Recomendado para pruebas) Authentication > Sign In / Providers > Email:
+     desactiva "Confirm email" para que los usuarios entren sin confirmar correo.
+
+PASO 2 - Configuración
+  1. En Supabase: Project Settings > API. Copia "Project URL" y la llave "anon public".
+  2. Abre config.js y pégalas en SUPABASE_URL y SUPABASE_ANON_KEY.
+  3. En config.js escribe los nombres reales de las sedes en la lista SEDES.
+
+PASO 3 - Probar
+  Abre index.html con la extensión "Live Server" de VS Code (clic derecho > Open with Live Server).
+  Regístrate tú, Mateo, Oscar y Esteban con su correo.
+
+PASO 4 - Administradores
+  Solo estos correos son administradores (definido en 1_supabase.sql, función es_correo_admin):
+    sistemas@lacampana.co, sistemasnogalescampana@gmail.com, campsistem789@gmail.com
+  Cualquier otra persona que se registre es usuario normal: solo crea y ve SUS tickets.
+  Para cambiar la lista: edítala en el SQL y vuelve a ejecutar TODO el archivo.
+  Nota: el botón "Solo los míos" funciona si el nombre registrado contiene Mateo/Oscar/Esteban/Santiago.
+
+  IMPORTANTE: registra YA las 3 cuentas de administrador, para que nadie más
+  pueda registrarse primero con uno de esos correos.
+
+WHATSAPP
+  En config.js llena WHATSAPP con el número de cada técnico (ej: "573001234567").
+  Al crear un ticket aparece el botón para enviar el reporte por WhatsApp al técnico elegido.
+
+PASO 5 - Publicar para todas las sedes
+  Sube la carpeta completa a Netlify (arrastrar y soltar), Vercel o GitHub Pages.
+  La llave "anon" es pública por diseño; la seguridad la dan las reglas RLS del SQL
+  (cada usuario solo ve sus tickets, solo los admin ven y editan todos).
+
+ARCHIVOS
+  1_supabase.sql  -> tablas, seguridad y triggers (fecha/hora automáticas)
+  config.js       -> llaves, sedes, técnicos, tipos, prioridades, estados
+  index.html      -> estructura de las pantallas
+  styles.css      -> diseño con los colores de La Campana
+  app.js          -> toda la lógica en JavaScript
