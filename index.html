@@ -142,6 +142,10 @@
             <input name="usuario" list="listaUsuarios" required placeholder="Escribe o elige un usuario" />
             <datalist id="listaUsuarios"></datalist>
           </label>
+          <div class="row">
+            <label>Tipo de abuso<select name="tipo_abuso" id="repTipo" required></select></label>
+            <label>Criticidad<select name="criticidad" id="repCriticidad" required></select></label>
+          </div>
           <label>Cantidad de empleados en el mes<input type="number" name="empleados_mes" min="0" step="1" required placeholder="Ej: 45" /></label>
           <label>Descripción<textarea name="descripcion" rows="4" placeholder="¿Qué pasó?"></textarea></label>
           <label>Evidencia (foto, PDF o documento · máx. 10 MB)<input type="file" name="evidencia" id="repArchivo" accept="image/*,application/pdf,.doc,.docx,.xls,.xlsx" /></label>

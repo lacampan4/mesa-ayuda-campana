@@ -398,6 +398,11 @@ $("btnCSV").onclick = () => {
 // =====================================================================
 let reportes = [];
 opciones($("repSede"), SEDES, "Selecciona la sede");
+const TIPOS_ABUSO = ["Físico", "Virtual"];
+const CRITICIDADES = ["Alta", "Media", "Baja"];
+opciones($("repTipo"), TIPOS_ABUSO, "Selecciona");
+opciones($("repCriticidad"), CRITICIDADES, "Selecciona");
+const badgeC = (c) => c ? `<span class="badge p-${c === "Alta" ? "Crítica" : c}">${esc(c)}</span>` : "—";
 opciones($("repFSede"), SEDES, "Todas las sedes");
 
 async function abrirReportes() {
@@ -427,13 +432,14 @@ const fechaCorta = (d) => d ? d.split("-").reverse().join("/") : "—";
 
 function pintarReportes() {
   const lista = reportesFiltrados();
-  $("tablaReportes").innerHTML = `<tr><th>No.</th><th>Fecha</th><th>Usuario</th><th>Sede</th><th>Empleados mes</th><th>Descripción</th><th>Evidencia</th><th>Registró</th></tr>` +
+  $("tablaReportes").innerHTML = `<tr><th>No.</th><th>Fecha</th><th>Usuario</th><th>Sede</th><th>Tipo</th><th>Criticidad</th><th>Empleados mes</th><th>Descripción</th><th>Evidencia</th><th>Registró</th></tr>` +
     (lista.length ? lista.map((r) => `<tr>
       <td><b>#${r.id}</b></td><td>${fechaCorta(r.fecha)}</td><td>${esc(r.usuario)}</td><td>${esc(r.sede)}</td>
+      <td>${esc(r.tipo_abuso || "—")}</td><td>${badgeC(r.criticidad)}</td>
       <td>${r.empleados_mes}</td><td>${esc(r.descripcion || "—")}</td>
       <td>${r.evidencia_path ? `<a class="link-olvido" data-evid="${esc(r.evidencia_path)}">Ver archivo</a>` : "—"}</td>
       <td>${esc(r.creado_por_nombre || "")}<br><small>${fecha(r.creado_en)}</small></td></tr>`).join("")
-      : `<tr><td colspan="8" class="vacio">No hay reportes con esos filtros</td></tr>`);
+      : `<tr><td colspan="10" class="vacio">No hay reportes con esos filtros</td></tr>`);
   etiquetar($("tablaReportes"));
 }
 $("repFSede").addEventListener("input", pintarReportes);
@@ -465,7 +471,7 @@ $("formReporte").onsubmit = async (e) => {
       if (errSubida) throw errSubida;
     }
     const { data, error } = await db.from("reportes").insert({
-      fecha: f.fecha, usuario: f.usuario.trim(), sede: f.sede, empleados_mes: Number(f.empleados_mes),
+      fecha: f.fecha, usuario: f.usuario.trim(), sede: f.sede, tipo_abuso: f.tipo_abuso, criticidad: f.criticidad, empleados_mes: Number(f.empleados_mes),
       descripcion: f.descripcion.trim() || null, evidencia_path, evidencia_nombre,
     }).select().single();
     if (error) throw error;
@@ -480,9 +486,9 @@ $("formReporte").onsubmit = async (e) => {
 };
 
 $("repCSV").onclick = () => {
-  const titulos = ["No.", "Fecha", "Usuario", "Sede", "Empleados en el mes", "Descripción", "Evidencia", "Registró", "Fecha registro"];
+  const titulos = ["No.", "Fecha", "Usuario", "Sede", "Tipo de abuso", "Criticidad", "Empleados en el mes", "Descripción", "Evidencia", "Registró", "Fecha registro"];
   const celda = (v) => `"${String(v ?? "").replace(/"/g, '""')}"`;
-  const filas = reportesFiltrados().map((r) => [r.id, fechaCorta(r.fecha), r.usuario, r.sede, r.empleados_mes, r.descripcion,
+  const filas = reportesFiltrados().map((r) => [r.id, fechaCorta(r.fecha), r.usuario, r.sede, r.tipo_abuso, r.criticidad, r.empleados_mes, r.descripcion,
     r.evidencia_nombre || "", r.creado_por_nombre, fecha(r.creado_en)].map(celda).join(";"));
   const csv = "﻿" + [titulos.map(celda).join(";"), ...filas].join("\r\n");
   const a = document.createElement("a");
@@ -517,13 +523,16 @@ async function informeOEA() {
 
   $("kpisOEA").innerHTML = `
     <div class="kpi"><b>${total}</b><span>Reportes OEA en el periodo</span></div>
+    <div class="kpi"><b>${lista.filter((r) => r.criticidad === "Alta").length}</b><span>Criticidad alta</span></div>
     <div class="kpi"><b>${conEvidencia}</b><span>Con evidencia adjunta</span></div>
     <div class="kpi"><b>${new Set(lista.map((r) => r.sede)).size}</b><span>Sedes con reportes</span></div>
     <div class="kpi"><b>${tasaGeneral.toFixed(1)}</b><span>Incidentes por cada 100 empleados</span></div>`;
 
   const porMes = Object.entries(lista.reduce((c, r) => { const m = r.fecha.slice(0, 7); c[m] = (c[m] || 0) + 1; return c; }, {}))
     .sort((a, b) => b[0].localeCompare(a[0])).map(([m, v]) => [nombreMes(m), v]);
-  $("graficosOEA").innerHTML = grafico("Reportes OEA por sede", contar(lista, "sede"), total) + grafico("Reportes OEA por mes", porMes, total);
+  $("graficosOEA").innerHTML = grafico("Reportes OEA por sede", contar(lista, "sede"), total) + grafico("Reportes OEA por mes", porMes, total) +
+    grafico("Por tipo de abuso", contar(lista.filter((r) => r.tipo_abuso), "tipo_abuso", TIPOS_ABUSO), total) +
+    grafico("Por criticidad", contar(lista.filter((r) => r.criticidad), "criticidad", CRITICIDADES), total);
 
   $("tablaTasaOEA").innerHTML = `<tr><th>Mes</th><th>Sede</th><th>Incidentes</th><th>Empleados en el mes</th><th>Por cada 100 empleados</th></tr>` +
     (filas.length ? filas.map((g) => `<tr><td>${esc(nombreMes(g.mes))}</td><td>${esc(g.sede)}</td><td>${g.n}</td><td>${g.emp}</td>

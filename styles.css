@@ -73,6 +73,7 @@ input:focus, select:focus, textarea:focus { outline: 2px solid var(--rojo); bord
 .tabs-admin { max-width: 420px; }
 
 .grid-2 { display: grid; grid-template-columns: 420px 1fr; gap: 22px; align-items: start; }
+.grid-2 > *, .grid-3 > * { min-width: 0; } /* las tablas anchas se desplazan dentro de su tarjeta */
 .grid-3 { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 18px; }
 @media (max-width: 900px) { .grid-2 { grid-template-columns: 1fr; } .menu { order: 3; flex-basis: 100%; } .logo-text { font-size: 30px; } }
 
