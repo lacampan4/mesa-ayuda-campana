@@ -133,6 +133,11 @@ input:focus, select:focus, textarea:focus { outline: 2px solid var(--rojo); bord
   .tabla tr:has(.vacio) { display: block; }
 }
 
+/* ================= CONTRASEÑA ================= */
+.link-olvido { text-align: center; color: var(--rojo); font-size: 14px; font-weight: 600; cursor: pointer; text-decoration: underline; }
+.ayuda { margin: 0; font-size: 14px; color: var(--gris); }
+.tabs-admin { max-width: 560px; }
+
 /* ================= WHATSAPP ================= */
 .wa-box { margin-top: 16px; padding: 16px; border-radius: 10px; background: #e9f9ef; border: 1px solid #b9ebcb; }
 .wa-box p { margin: 0 0 10px; font-size: 14px; }

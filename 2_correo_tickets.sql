@@ -1,17 +1,3 @@
--- =====================================================================
---  MESA DE AYUDA - LA CAMPANA
---  CORREO AUTOMÁTICO: cada ticket nuevo llega a sistemas@lacampana.co
---
---  ANTES de ejecutar este archivo:
---   1. Crea una cuenta gratis en https://resend.com USANDO el correo
---      sistemas@lacampana.co (sin dominio propio, Resend solo deja enviar
---      al correo con el que creaste la cuenta).
---   2. En Resend > API Keys > Create API Key (permiso "Sending access").
---      Copia la llave (empieza por re_...).
---   3. Pega la llave abajo donde dice 're_PEGA_AQUI_TU_LLAVE' y ejecuta
---      TODO este archivo en Supabase > SQL Editor > Run.
--- =====================================================================
-
 -- Extensión para que la base de datos pueda hacer peticiones web
 create extension if not exists pg_net;
 
@@ -39,7 +25,7 @@ returns trigger language plpgsql security definer set search_path = public as $$
 declare
   -- ====== CONFIGURA AQUÍ ======
   correo_destino text := 'sistemas@lacampana.co';
-  link_pagina    text := 'https://mesa-ayuda-campana.onrender.com';   -- tu link de Render/Vercel
+  link_pagina    text := 'https://mesa-ayuda-campana-039a.onrender.com/';   -- tu link de Render/Vercel
   -- ============================
   llave   text;
   color   text;

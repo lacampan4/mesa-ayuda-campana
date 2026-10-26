@@ -10,9 +10,11 @@
 </head>
 <body>
 
+  <!-- ================= ENCABEZADO (igual a lacampana) ================= -->
   <header class="topbar">
     <div class="topbar-inner">
       <a class="logo" href="#">
+        <!-- Si tienes el logo en imagen: <img src="logo.png" alt="La Campana" height="70"> -->
         <span class="logo-icon"></span>
         <span class="logo-text"><small>la</small>campana<em>servicios de acero</em></span>
       </a>
@@ -40,6 +42,15 @@
         <label>Correo<input type="email" name="email" required /></label>
         <label>Contraseña<input type="password" name="password" required /></label>
         <button class="btn btn-red btn-block">Ingresar</button>
+        <a class="link-olvido" id="lnkOlvido">¿Olvidaste tu contraseña?</a>
+      </form>
+
+      <form id="formOlvido" class="form hidden">
+        <p class="ayuda">Escribe tu correo y te enviaremos un enlace para crear una contraseña nueva.
+          Si no te llega, pide a Sistemas que te asigne una temporal.</p>
+        <label>Correo<input type="email" name="email" required /></label>
+        <button class="btn btn-red btn-block">Enviar enlace</button>
+        <a class="link-olvido" id="lnkVolver">← Volver a ingresar</a>
       </form>
 
       <form id="formRegistro" class="form hidden">
@@ -83,6 +94,7 @@
     <div class="tabs tabs-admin">
       <button class="tab active" data-admin="tickets">Tickets</button>
       <button class="tab" data-admin="informes">Informes</button>
+      <button class="tab" data-admin="usuarios">Usuarios</button>
     </div>
 
     <div id="adminTickets" class="card">
@@ -107,6 +119,11 @@
       </div>
       <div class="kpis" id="kpis"></div>
       <div class="grid-3" id="graficos"></div>
+    </div>
+
+    <div id="adminUsuarios" class="card hidden">
+      <div class="filtros"><input id="fUsuario" placeholder="Buscar por nombre, correo o sede..." /></div>
+      <div class="table-wrap"><table class="tabla" id="tablaUsuarios"></table></div>
     </div>
   </section>
 
