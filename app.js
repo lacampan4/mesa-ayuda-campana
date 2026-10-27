@@ -177,7 +177,9 @@ $("formRegistro").onsubmit = async (e) => {
     email: f.get("email"), password: f.get("password"),
     options: { data: { nombre: f.get("nombre").trim(), sede: f.get("sede") } },
   });
-  if (error) return msg($("authMsg"), error.message, "error");
+  if (error) return msg($("authMsg"), /already registered/i.test(error.message)
+    ? "Ese correo ya está registrado. Si es un correo compartido, regístrate con un alias, por ejemplo: auxcartera+laura@lacampana.co"
+    : error.message, "error");
   e.target.reset();
   if (!data.session) msg($("authMsg"), "Cuenta creada. Revisa tu correo para confirmarla y luego ingresa.", "ok");
 };
@@ -221,8 +223,19 @@ $("formTicket").onsubmit = async (e) => {
   $("waBox").classList.add("hidden");
   const btn = e.target.querySelector("button"); btn.disabled = true;
   const f = Object.fromEntries(new FormData(e.target));
+  const archivo = $("ticketArchivo").files[0];
+  let adjunto_path = null, adjunto_nombre = null;
+  if (archivo) {
+    if (archivo.size > 10 * 1024 * 1024) { btn.disabled = false; return msg($("ticketMsg"), "El archivo pesa más de 10 MB", "error"); }
+    msg($("ticketMsg"), "Subiendo archivo...");
+    adjunto_path = `${perfil.id}/${Date.now()}_${archivo.name.normalize("NFD").replace(/[^\w.-]+/g, "_")}`;
+    adjunto_nombre = archivo.name;
+    const { error: errSubida } = await db.storage.from("adjuntos").upload(adjunto_path, archivo);
+    if (errSubida) { btn.disabled = false; return msg($("ticketMsg"), "No se pudo subir el archivo: " + errSubida.message, "error"); }
+  }
   const { data, error } = await db.from("tickets").insert({
     asunto: f.asunto.trim(), descripcion: f.descripcion.trim(), tipo: f.tipo, prioridad: f.prioridad, asignado_a: f.asignado_a,
+    adjunto_path, adjunto_nombre,
   }).select().single();
   btn.disabled = false;
   if (error) return msg($("ticketMsg"), "Error: " + error.message, "error");
@@ -235,15 +248,28 @@ $("formTicket").onsubmit = async (e) => {
 async function cargarMisTickets() {
   const { data, error } = await db.from("tickets").select("*").eq("usuario_id", perfil.id).order("creado_en", { ascending: false });
   if (error) return aviso(error.message);
-  $("tablaMisTickets").innerHTML = `<tr><th>No.</th><th>Fecha</th><th>Asunto</th><th>Tipo</th><th>Prioridad</th><th>Asignado</th><th>Estado</th><th>Solución</th></tr>` +
+  $("tablaMisTickets").innerHTML = `<tr><th>No.</th><th>Fecha</th><th>Asunto</th><th>Tipo</th><th>Prioridad</th><th>Asignado</th><th>Estado</th><th>Adjunto</th><th>Solución</th></tr>` +
     (data.length ? data.map((t) => `<tr>
       <td><b>#${t.id}</b></td><td>${fecha(t.creado_en)}</td><td>${esc(t.asunto)}</td><td>${esc(t.tipo)}</td>
       <td>${badgeP(t.prioridad)}</td>
       <td>${esc(t.asignado_a)}${!t.resuelto_en && linkWhatsApp(t) ? `<br><a class="btn-wa mini" href="${linkWhatsApp(t)}" target="_blank" rel="noopener">${ICONO_WA} WhatsApp</a>` : ""}</td>
       <td>${badgeE(t.estado)}</td>
+      <td>${linkAdjunto(t)}</td>
       <td>${t.solucion ? esc(t.solucion) + `<br><small>${fecha(t.resuelto_en)}</small>` : "—"}</td></tr>`).join("")
-      : `<tr><td colspan="8" class="vacio">Aún no has creado tickets</td></tr>`);
+      : `<tr><td colspan="9" class="vacio">Aún no has creado tickets</td></tr>`);
   etiquetar($("tablaMisTickets"));
+}
+$("tablaMisTickets").addEventListener("click", abrirAdjuntoClic);
+
+// ----- Archivos adjuntos de tickets (carpeta privada "adjuntos") -----
+const linkAdjunto = (t) => t.adjunto_path ? `<a class="link-olvido" data-adjunto="${esc(t.adjunto_path)}">📎 Ver archivo</a>` : "—";
+async function abrirAdjuntoClic(e) {
+  const a = e.target.closest("[data-adjunto]"); if (!a) return;
+  e.stopPropagation();
+  const ventana = window.open("", "_blank");
+  const { data, error } = await db.storage.from("adjuntos").createSignedUrl(a.dataset.adjunto, 3600);
+  if (error) { if (ventana) ventana.close(); return aviso("No se pudo abrir el archivo: " + error.message); }
+  if (ventana) ventana.location = data.signedUrl; else location.href = data.signedUrl;
 }
 
 // ---------------- MÓDULO ADMINISTRADOR ----------------
@@ -320,7 +346,7 @@ function pintarTablaAdmin() {
   $("tablaAdmin").innerHTML = `<tr><th>No.</th><th>Fecha / hora</th><th>Solicitante</th><th>Sede</th><th>Asunto</th><th>Tipo</th><th>Prioridad</th><th>Asignado</th><th>Estado</th></tr>` +
     (lista.length ? lista.map((t) => `<tr class="click" data-id="${t.id}">
       <td><b>#${t.id}</b></td><td>${fecha(t.creado_en)}</td><td>${esc(t.solicitante)}</td><td>${esc(t.sede)}</td>
-      <td>${esc(t.asunto)}</td><td>${esc(t.tipo)}</td><td>${badgeP(t.prioridad)}</td><td>${esc(t.asignado_a)}</td><td>${badgeE(t.estado)}</td></tr>`).join("")
+      <td>${esc(t.asunto)}${t.adjunto_path ? " 📎" : ""}</td><td>${esc(t.tipo)}</td><td>${badgeP(t.prioridad)}</td><td>${esc(t.asignado_a)}</td><td>${badgeE(t.estado)}</td></tr>`).join("")
       : `<tr><td colspan="9" class="vacio">No hay tickets con esos filtros</td></tr>`);
   etiquetar($("tablaAdmin"));
 }
@@ -343,6 +369,7 @@ function abrirTicket(id) {
       <div><span>Resuelto</span>${fecha(t.resuelto_en)}</div>
     </div>
     <div class="descripcion">${esc(t.descripcion)}</div>
+    ${t.adjunto_path ? `<p>Adjunto: ${linkAdjunto(t)} <small>(${esc(t.adjunto_nombre || "")})</small></p>` : ""}
     <form class="form" id="formGestion">
       <div class="row">
         <label>Estado${sel("estado", ESTADOS, t.estado)}</label>
@@ -356,6 +383,7 @@ function abrirTicket(id) {
       <button class="btn btn-red btn-block">Guardar cambios</button>
     </form>`;
   $("modal").classList.remove("hidden");
+  $("modalContenido").onclick = abrirAdjuntoClic;
   $("formGestion").onsubmit = async (e) => {
     e.preventDefault();
     const cambios = Object.fromEntries(new FormData(e.target));

@@ -6,7 +6,7 @@
   <title>Mesa de Ayuda | La Campana</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="styles.css" />
+  <link rel="stylesheet" href="styles.css?v=20261028" />
 </head>
 <body>
 
@@ -77,6 +77,7 @@
           </div>
           <label>Asignar a<select name="asignado_a" id="selTecnico" required></select></label>
           <label>Descripción<textarea name="descripcion" rows="5" required placeholder="Describe el problema con detalle"></textarea></label>
+          <label>Adjuntar imagen o archivo (opcional · máx. 10 MB)<input type="file" name="adjunto" id="ticketArchivo" accept="image/*,application/pdf,.doc,.docx,.xls,.xlsx" /></label>
           <button class="btn btn-red btn-block">Enviar ticket</button>
           <p class="msg" id="ticketMsg"></p>
         </form>
@@ -202,7 +203,7 @@
   <div class="toast hidden" id="toast"></div>
 
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
-  <script src="config.js"></script>
-  <script src="app.js"></script>
+  <script src="config.js?v=20261028"></script>
+  <script src="app.js?v=20261028"></script>
 </body>
 </html>
