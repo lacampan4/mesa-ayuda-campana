@@ -28,6 +28,17 @@ body { margin: 0; font-family: "Poppins", Arial, sans-serif; background: var(--g
 .menu a { color: #fff; font-weight: 700; text-decoration: none; font-size: 17px; cursor: pointer; padding-bottom: 3px; border-bottom: 2px solid transparent; }
 .menu a.active, .menu a:hover { border-color: #fff; }
 .user-box { display: flex; align-items: center; gap: 14px; }
+/* Menú con submenús */
+.menu { align-items: center; }
+.menu-top { background: none; border: none; color: #fff; font: 700 17px "Poppins", sans-serif; cursor: pointer; padding: 0 0 3px; border-bottom: 2px solid transparent; text-decoration: none; white-space: nowrap; }
+.menu-top.active, .menu-top:hover { border-color: #fff; }
+.menu-top .flecha { font-size: 12px; display: inline-block; transition: transform .15s; }
+.menu-grupo { position: relative; }
+.menu-grupo.abierto .flecha { transform: rotate(180deg); }
+.submenu { display: none; position: absolute; top: calc(100% + 10px); left: -10px; min-width: 240px; background: #fff; border-radius: 10px; box-shadow: 0 10px 30px rgba(0,0,0,.25); padding: 6px; z-index: 40; }
+.menu-grupo.abierto .submenu { display: block; }
+.menu .submenu a { display: block; color: var(--negro); font-size: 15px; font-weight: 600; padding: 10px 14px; border-radius: 6px; border: none; white-space: nowrap; }
+.menu .submenu a:hover, .menu .submenu a.active { background: #fff1f0; color: var(--rojo); }
 .user-info { display: flex; flex-direction: column; text-align: right; font-size: 13px; }
 
 /* ================= BOTONES ================= */
@@ -116,6 +127,7 @@ input:focus, select:focus, textarea:focus { outline: 2px solid var(--rojo); bord
   .btn-white { padding: 7px 12px; font-size: 13px; }
   .menu { gap: 8px 18px; flex-wrap: wrap; padding-bottom: 8px; }
   .menu a { font-size: 15px; white-space: nowrap; }
+  .menu-top { font-size: 15px; }
   .container { padding: 16px 12px; }
   .card { padding: 16px; }
   input, select, textarea { font-size: 16px; } /* evita que el celular haga zoom al escribir */
@@ -158,3 +170,38 @@ input:focus, select:focus, textarea:focus { outline: 2px solid var(--rojo); bord
 .detalle div span { display: block; color: var(--gris); font-size: 12px; }
 .descripcion { background: var(--gris-claro); padding: 14px; border-radius: 8px; white-space: pre-wrap; margin-bottom: 16px; }
 .toast { position: fixed; bottom: 20px; right: 20px; background: var(--negro); color: #fff; padding: 14px 20px; border-radius: 8px; z-index: 60; box-shadow: 0 6px 20px rgba(0,0,0,.3); }
+
+/* ================= PROYECTOS ================= */
+.proy-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 14px; }
+.proy-head .card-title { margin: 0; }
+.proy-lista { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 14px; margin-bottom: 22px; }
+.proy-card { text-align: left; background: #fff; border: 2px solid transparent; border-radius: var(--radio); padding: 16px; cursor: pointer; font-family: "Poppins", sans-serif; box-shadow: 0 4px 18px rgba(0,0,0,.06); display: flex; flex-direction: column; gap: 6px; }
+.proy-card b { font-size: 16px; } .proy-card span, .proy-card small { color: var(--gris); font-size: 13px; }
+.proy-card.sel { border-color: var(--rojo); }
+.crono { background: #fff; border-radius: var(--radio); overflow: hidden; box-shadow: 0 4px 18px rgba(0,0,0,.08); }
+.crono-titulo { background: #c00000; color: #fff; font-weight: 800; font-size: 22px; padding: 12px 22px; text-align: right; }
+.crono-sub { text-align: right; font-style: italic; color: #444; font-size: 14px; padding: 8px 22px; border-bottom: 1px solid var(--borde); }
+.crono-desc { margin: 14px 22px 0; color: #444; font-size: 14px; }
+.crono-acciones { display: flex; gap: 10px; flex-wrap: wrap; padding: 16px 22px; }
+.crono .table-wrap { padding: 0 22px; }
+.crono-tabla th { background: #1d1d1d; text-align: center; }
+.crono-tabla td { border-right: 1px solid var(--borde); }
+.crono-texto { white-space: pre-line; max-width: 560px; }
+.est { font-weight: 700; white-space: nowrap; }
+.est-Realizado { background: #e3f4d9; color: #3c8a1e; }
+.est-En-proceso { background: #fff3cf; color: #b58a00; }
+.est-Pendiente { background: #eee; color: #666; }
+.btn-mini { padding: 6px 12px; font-size: 13px; }
+.crono-resumen-titulo { background: #1d1d1d; color: #fff; font-weight: 700; text-align: center; padding: 10px; margin-top: 18px; }
+.crono-resumen { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 14px; padding: 18px 22px 22px; }
+.crono-resumen .kpi { box-shadow: none; border: 1px solid var(--borde); border-top: 5px solid var(--rojo); }
+.kpi-verde { border-top-color: #3c8a1e !important; } .kpi-amarillo { border-top-color: #e0a800 !important; } .kpi-gris { border-top-color: #999 !important; }
+.kpi.avance .barra-bg { margin-top: 8px; }
+@media (max-width: 700px) {
+  .crono-titulo { font-size: 16px; text-align: left; } .crono-sub { text-align: left; }
+  .crono .table-wrap { padding: 0 12px; } .crono-tabla td { border-right: none; }
+  .tabla td.crono-texto { display: block; max-width: none; text-align: left; }
+  .tabla td.crono-texto::before { display: block; margin-bottom: 4px; }
+  .crono-acciones .btn { flex: 1 1 45%; padding: 10px 8px; font-size: 14px; }
+  .submenu { position: fixed; left: 12px; right: 12px; top: auto; min-width: 0; }
+}

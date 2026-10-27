@@ -22,7 +22,7 @@ function etiquetar(tabla) {
   const titulos = [...tabla.querySelectorAll("th")].map((th) => th.textContent);
   tabla.querySelectorAll("tr").forEach((tr) => tr.querySelectorAll("td").forEach((td, i) => td.dataset.label = titulos[i] || ""));
 }
-function mostrar(vista) { ["vistaAuth", "vistaUsuario", "vistaAdmin", "vistaReportes", "vistaInformeOEA"].forEach((v) => $(v).classList.toggle("hidden", v !== vista)); }
+function mostrar(vista) { ["vistaAuth", "vistaUsuario", "vistaAdmin", "vistaReportes", "vistaInformeOEA", "vistaProyectos"].forEach((v) => $(v).classList.toggle("hidden", v !== vista)); }
 
 // ---------------- Inicio ----------------
 opciones($("selSede"), SEDES, "Selecciona tu sede");
@@ -81,15 +81,41 @@ async function cargarSesion(sesion) {
   $("userSede").textContent = perfil.sede + (perfil.rol === "admin" ? " · Administrador" : perfil.rol === "oea" ? " · OEA" : "");
   $("userBox").classList.remove("hidden");
 
+  const grupoOEA = { titulo: "OEA", items: [["reportes", "Reportar abuso o incidente"], ["informeoea", "Informe OEA"]] };
   if (perfil.rol === "admin") {
-    $("menu").innerHTML = `<a class="active" data-ir="tickets">Tickets</a><a data-ir="informes">Informes</a><a data-ir="usuarios">Usuarios</a><a data-ir="nuevo">Crear ticket</a>`;
+    construirMenu([
+      { titulo: "Mesa de ayuda", items: [["tickets", "Tickets"], ["informes", "Informes de tickets"], ["usuarios", "Usuarios"], ["nuevo", "Crear ticket"]] },
+      grupoOEA,
+    ], "tickets");
     mostrar("vistaAdmin"); cargarTicketsAdmin(); escucharTiempoReal();
+  } else if (perfil.rol === "oea") {
+    construirMenu([["nuevo", "Crear ticket"], grupoOEA], "nuevo");
+    mostrar("vistaUsuario"); cargarMisTickets();
   } else {
-    $("menu").innerHTML = `<a class="active" data-ir="nuevo">Crear ticket</a><a data-ir="reportes">Reporte de abusos e incidentes OEA</a>` +
-      (perfil.rol === "oea" ? `<a data-ir="informeoea">Informe OEA</a>` : "");
+    construirMenu([["nuevo", "Crear ticket"], ["reportes", "Reporte de abusos e incidentes OEA"]], "nuevo");
     mostrar("vistaUsuario"); cargarMisTickets();
   }
+  // Módulo Proyectos: solo los correos autorizados (lo valida la base de datos)
+  const { data: puede } = await db.rpc("puede_ver_proyectos");
+  if (puede === true) $("menu").insertAdjacentHTML("beforeend", `<a class="menu-top" data-ir="proyectos">Proyectos</a>`);
 }
+
+// ----- Menú superior con submenús desplegables -----
+function construirMenu(entradas, activo) {
+  $("menu").innerHTML = entradas.map((e) => Array.isArray(e)
+    ? `<a class="menu-top" data-ir="${e[0]}">${esc(e[1])}</a>`
+    : `<div class="menu-grupo"><button type="button" class="menu-top">${esc(e.titulo)} <span class="flecha">▾</span></button>
+         <div class="submenu">${e.items.map(([ir, t]) => `<a data-ir="${ir}">${esc(t)}</a>`).join("")}</div></div>`).join("");
+  marcarMenu(activo);
+}
+function marcarMenu(ir) {
+  document.querySelectorAll("#menu .active").forEach((x) => x.classList.remove("active"));
+  const a = document.querySelector(`#menu [data-ir="${ir}"]`); if (!a) return;
+  a.classList.add("active");
+  const g = a.closest(".menu-grupo"); if (g) g.querySelector(".menu-top").classList.add("active");
+}
+function cerrarSubmenus(excepto) { document.querySelectorAll(".menu-grupo.abierto").forEach((g) => g !== excepto && g.classList.remove("abierto")); }
+document.addEventListener("click", (e) => { if (!e.target.closest(".menu-grupo")) cerrarSubmenus(); });
 
 // ---------------- Login / Registro ----------------
 document.querySelectorAll("[data-tab]").forEach((b) => b.onclick = () => {
@@ -202,8 +228,12 @@ async function cargarMisTickets() {
 
 // ---------------- MÓDULO ADMINISTRADOR ----------------
 $("menu").addEventListener("click", (e) => {
-  const ir = e.target.dataset.ir; if (!ir) return;
-  document.querySelectorAll("#menu a").forEach((a) => a.classList.toggle("active", a === e.target));
+  const boton = e.target.closest("button.menu-top");
+  if (boton) { const g = boton.closest(".menu-grupo"); cerrarSubmenus(g); g.classList.toggle("abierto"); return; }
+  const enlace = e.target.closest("[data-ir]"); if (!enlace) return;
+  const ir = enlace.dataset.ir;
+  cerrarSubmenus(); marcarMenu(ir);
+  if (ir === "proyectos") { mostrar("vistaProyectos"); cargarProyectos(); return; }
   if (ir === "nuevo") { mostrar("vistaUsuario"); cargarMisTickets(); return; }
   if (ir === "reportes") { mostrar("vistaReportes"); abrirReportes(); return; }
   if (ir === "informeoea") { mostrar("vistaInformeOEA"); informeOEA(); return; }
@@ -212,6 +242,7 @@ $("menu").addEventListener("click", (e) => {
 document.querySelectorAll("[data-admin]").forEach((b) => b.onclick = () => verPestanaAdmin(b.dataset.admin));
 
 function verPestanaAdmin(p) {
+  marcarMenu(p);
   document.querySelectorAll("[data-admin]").forEach((x) => x.classList.toggle("active", x.dataset.admin === p));
   $("adminTickets").classList.toggle("hidden", p !== "tickets");
   $("adminInformes").classList.toggle("hidden", p !== "informes");
@@ -410,7 +441,7 @@ async function abrirReportes() {
   const f = $("formReporte");
   if (!f.usuario.value) f.usuario.value = perfil.nombre;
   if (!f.sede.value && SEDES.includes(perfil.sede)) f.sede.value = perfil.sede;
-  $("repTituloLista").textContent = perfil.rol === "oea" ? "Reportes OEA registrados" : "Mis reportes OEA";
+  $("repTituloLista").textContent = perfil.rol === "oea" || perfil.rol === "admin" ? "Reportes OEA registrados" : "Mis reportes OEA";
   // Sugerencias de usuarios registrados
   const { data: us } = await db.from("perfiles").select("nombre, email").order("nombre");
   $("listaUsuarios").innerHTML = (us || []).map((u) => `<option value="${esc(u.nombre)}">${esc(u.email)}</option>`).join("");
@@ -539,4 +570,186 @@ async function informeOEA() {
       <td><b>${g.emp ? ((g.n / g.emp) * 100).toFixed(1) : "—"}</b></td></tr>`).join("")
       : `<tr><td colspan="5" class="vacio">No hay reportes OEA en el periodo</td></tr>`);
   etiquetar($("tablaTasaOEA"));
+}
+
+
+// =====================================================================
+//  PROYECTOS (solo correos autorizados: ver 6_oea_admin_y_proyectos.sql)
+// =====================================================================
+let proyectos = [], actividades = [], proyectoSel = null;
+const ESTADOS_ACT = ["Pendiente", "En proceso", "Realizado"];
+const MESES = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"];
+const partes = (d) => d.split("-").map(Number);                       // "2026-08-06" -> [2026, 8, 6]
+const cap = (t) => t.charAt(0).toUpperCase() + t.slice(1);
+const fechaLarga = (d) => { if (!d) return "Por definir"; const [y, m, dd] = partes(d); return `${String(dd).padStart(2, "0")} de ${MESES[m - 1]} de ${y}`; };
+function rangoFechas(a, b) {
+  if (!a && !b) return "Por definir";
+  if (!a || !b) { const [, m, d] = partes(a || b); return `${String(d).padStart(2, "0")} ${cap(MESES[m - 1])}`; }
+  const [ya, ma, da] = partes(a), [yb, mb, db] = partes(b), d2 = (n) => String(n).padStart(2, "0");
+  if (ya === yb && ma === mb) return `${d2(da)} - ${d2(db)} ${cap(MESES[ma - 1])}`;
+  return `${d2(da)} ${cap(MESES[ma - 1])} - ${d2(db)} ${cap(MESES[mb - 1])}`;
+}
+const avance = (acts) => acts.length ? Math.round((acts.filter((a) => a.estado === "Realizado").length / acts.length) * 100) : 0;
+
+async function cargarProyectos(idSeleccionar) {
+  const [rp, ra] = await Promise.all([
+    db.from("proyectos").select("*").order("creado_en", { ascending: false }),
+    db.from("proyecto_actividades").select("*").order("orden").order("id"),
+  ]);
+  if (rp.error || ra.error) return aviso("Error: " + (rp.error || ra.error).message);
+  proyectos = rp.data; actividades = ra.data;
+  const id = idSeleccionar ?? proyectoSel ?? proyectos[0]?.id;
+  proyectoSel = proyectos.some((p) => p.id === id) ? id : proyectos[0]?.id ?? null;
+  pintarProyectos();
+}
+
+function pintarProyectos() {
+  $("proyLista").innerHTML = proyectos.length ? proyectos.map((p) => {
+    const acts = actividades.filter((a) => a.proyecto_id === p.id), av = avance(acts);
+    return `<button class="proy-card ${p.id === proyectoSel ? "sel" : ""}" data-proy="${p.id}">
+      <b>${esc(p.nombre)}</b>
+      <span>${acts.length} actividades · Cierre: ${p.fecha_cierre ? fechaLarga(p.fecha_cierre) : "por definir"}</span>
+      <div class="barra-bg"><div class="barra-fill" style="width:${av}%"></div></div>
+      <small>${av}% realizado</small></button>`;
+  }).join("") : `<p class="vacio">Aún no hay proyectos. Crea el primero con “+ Nuevo proyecto”.</p>`;
+  pintarCronograma();
+}
+$("proyLista").onclick = (e) => { const c = e.target.closest("[data-proy]"); if (c) { proyectoSel = +c.dataset.proy; pintarProyectos(); } };
+
+function pintarCronograma() {
+  const p = proyectos.find((x) => x.id === proyectoSel);
+  if (!p) { $("proyDetalle").innerHTML = ""; return; }
+  const acts = actividades.filter((a) => a.proyecto_id === p.id);
+  const n = (e) => acts.filter((a) => a.estado === e).length, av = avance(acts);
+  $("proyDetalle").innerHTML = `
+    <div class="crono">
+      <div class="crono-titulo">CRONOGRAMA DE ACTIVIDADES - ${esc(p.nombre.toUpperCase())}</div>
+      <div class="crono-sub">${p.responsable ? `Responsable: ${esc(p.responsable)} | ` : ""}Inicio: ${fechaLarga(p.fecha_inicio)} | Cierre objetivo: ${fechaLarga(p.fecha_cierre)}</div>
+      ${p.descripcion ? `<p class="crono-desc">${esc(p.descripcion)}</p>` : ""}
+      <div class="crono-acciones">
+        <button class="btn btn-red" id="btnNuevaAct">+ Agregar actividad</button>
+        <button class="btn btn-gray" id="btnEditarProy">Editar proyecto</button>
+        <button class="btn btn-green" id="btnCSVProy">Descargar Excel (CSV)</button>
+        <button class="btn btn-gray" id="btnBorrarProy">Eliminar proyecto</button>
+      </div>
+      <div class="table-wrap"><table class="tabla crono-tabla" id="tablaCrono">
+        <tr><th>#</th><th>Actividad</th><th>Descripción / evidencia en el proyecto</th><th>Estado actual</th><th>Fecha / referencia</th><th></th></tr>
+        ${acts.length ? acts.map((a, i) => `<tr>
+          <td>${i + 1}</td><td><b>${esc(a.actividad)}</b></td>
+          <td class="crono-texto">${esc(a.descripcion || "—")}</td>
+          <td class="est est-${cls(a.estado)}">${esc(a.estado.toUpperCase())}</td>
+          <td>${rangoFechas(a.fecha_inicio, a.fecha_fin)}</td>
+          <td><button class="btn btn-gray btn-mini" data-act="${a.id}">Editar</button></td></tr>`).join("")
+          : `<tr><td colspan="6" class="vacio">Este proyecto aún no tiene actividades</td></tr>`}
+      </table></div>
+      <div class="crono-resumen-titulo">RESUMEN REAL DEL ESTADO DEL PROYECTO</div>
+      <div class="crono-resumen">
+        <div class="kpi"><b>${acts.length}</b><span>Actividades</span></div>
+        <div class="kpi kpi-verde"><b>${n("Realizado")}</b><span>Realizadas</span></div>
+        <div class="kpi kpi-amarillo"><b>${n("En proceso")}</b><span>En proceso</span></div>
+        <div class="kpi kpi-gris"><b>${n("Pendiente")}</b><span>Pendientes</span></div>
+        <div class="kpi avance"><b>${av}%</b><span>Avance del proyecto</span>
+          <div class="barra-bg"><div class="barra-fill" style="width:${av}%"></div></div></div>
+      </div>
+    </div>`;
+  etiquetar($("tablaCrono"));
+  $("btnNuevaAct").onclick = () => formActividad(null);
+  $("btnEditarProy").onclick = () => formProyecto(p);
+  $("btnBorrarProy").onclick = () => borrarProyecto(p);
+  $("btnCSVProy").onclick = () => csvProyecto(p, acts);
+  $("tablaCrono").onclick = (e) => { const b = e.target.closest("[data-act]"); if (b) formActividad(actividades.find((a) => a.id === +b.dataset.act)); };
+}
+
+$("btnNuevoProyecto").onclick = () => formProyecto(null);
+
+function formProyecto(p) {
+  $("modalContenido").innerHTML = `
+    <h2 class="card-title">${p ? "Editar proyecto" : "Nuevo proyecto"}</h2>
+    <form class="form" id="formProy">
+      <label>Nombre del proyecto<input name="nombre" required minlength="3" maxlength="150" value="${esc(p?.nombre || "")}" /></label>
+      <label>Responsable<input name="responsable" maxlength="120" value="${esc(p?.responsable || "")}" placeholder="Ej: Sistemas" /></label>
+      <div class="row">
+        <label>Fecha de inicio<input type="date" name="fecha_inicio" value="${p?.fecha_inicio || ""}" /></label>
+        <label>Cierre objetivo<input type="date" name="fecha_cierre" value="${p?.fecha_cierre || ""}" /></label>
+      </div>
+      <label>Descripción<textarea name="descripcion" rows="4">${esc(p?.descripcion || "")}</textarea></label>
+      <button class="btn btn-red btn-block">Guardar proyecto</button>
+      <p class="msg" id="proyMsg"></p>
+    </form>`;
+  $("modal").classList.remove("hidden");
+  $("formProy").onsubmit = async (e) => {
+    e.preventDefault();
+    const f = Object.fromEntries(new FormData(e.target));
+    const datos = { nombre: f.nombre.trim(), responsable: f.responsable.trim() || null, descripcion: f.descripcion.trim() || null,
+      fecha_inicio: f.fecha_inicio || null, fecha_cierre: f.fecha_cierre || null };
+    const r = p ? await db.from("proyectos").update(datos).eq("id", p.id).select().single()
+                : await db.from("proyectos").insert(datos).select().single();
+    if (r.error) return msg($("proyMsg"), "Error: " + r.error.message, "error");
+    cerrarModal(); aviso(p ? "Proyecto actualizado" : "Proyecto creado"); cargarProyectos(r.data.id);
+  };
+}
+
+async function borrarProyecto(p) {
+  if (!confirm(`¿Eliminar el proyecto "${p.nombre}" y todas sus actividades? Esta acción no se puede deshacer.`)) return;
+  const { error } = await db.from("proyectos").delete().eq("id", p.id);
+  if (error) return aviso("Error: " + error.message);
+  proyectoSel = null; aviso("Proyecto eliminado"); cargarProyectos();
+}
+
+function formActividad(a) {
+  const sel = ESTADOS_ACT.map((x) => `<option ${x === (a?.estado || "Pendiente") ? "selected" : ""}>${x}</option>`).join("");
+  $("modalContenido").innerHTML = `
+    <h2 class="card-title">${a ? "Editar actividad" : "Nueva actividad"}</h2>
+    <form class="form" id="formAct">
+      <label>Actividad<input name="actividad" required minlength="2" maxlength="200" value="${esc(a?.actividad || "")}" /></label>
+      <label>Descripción / evidencia<textarea name="descripcion" rows="5">${esc(a?.descripcion || "")}</textarea></label>
+      <div class="row">
+        <label>Estado<select name="estado">${sel}</select></label>
+        <label>Desde<input type="date" name="fecha_inicio" value="${a?.fecha_inicio || ""}" /></label>
+        <label>Hasta<input type="date" name="fecha_fin" value="${a?.fecha_fin || ""}" /></label>
+      </div>
+      <button class="btn btn-red btn-block">Guardar actividad</button>
+      ${a ? `<button type="button" class="btn btn-gray btn-block" id="btnBorrarAct">Eliminar actividad</button>` : ""}
+      <p class="msg" id="actMsg"></p>
+    </form>`;
+  $("modal").classList.remove("hidden");
+  $("formAct").onsubmit = async (e) => {
+    e.preventDefault();
+    const f = Object.fromEntries(new FormData(e.target));
+    if (f.fecha_inicio && f.fecha_fin && f.fecha_fin < f.fecha_inicio) return msg($("actMsg"), "La fecha final no puede ser antes de la inicial", "error");
+    const datos = { actividad: f.actividad.trim(), descripcion: f.descripcion.trim() || null, estado: f.estado,
+      fecha_inicio: f.fecha_inicio || null, fecha_fin: f.fecha_fin || null };
+    let r;
+    if (a) r = await db.from("proyecto_actividades").update(datos).eq("id", a.id);
+    else {
+      const orden = Math.max(0, ...actividades.filter((x) => x.proyecto_id === proyectoSel).map((x) => x.orden)) + 1;
+      r = await db.from("proyecto_actividades").insert({ ...datos, proyecto_id: proyectoSel, orden });
+    }
+    if (r.error) return msg($("actMsg"), "Error: " + r.error.message, "error");
+    cerrarModal(); aviso(a ? "Actividad actualizada" : "Actividad agregada"); cargarProyectos();
+  };
+  if (a) $("btnBorrarAct").onclick = async () => {
+    if (!confirm(`¿Eliminar la actividad "${a.actividad}"?`)) return;
+    const { error } = await db.from("proyecto_actividades").delete().eq("id", a.id);
+    if (error) return msg($("actMsg"), "Error: " + error.message, "error");
+    cerrarModal(); aviso("Actividad eliminada"); cargarProyectos();
+  };
+}
+
+function csvProyecto(p, acts) {
+  const celda = (v) => `"${String(v ?? "").replace(/"/g, '""')}"`;
+  const filas = [
+    [`CRONOGRAMA DE ACTIVIDADES - ${p.nombre}`],
+    [`Inicio: ${fechaLarga(p.fecha_inicio)} | Cierre objetivo: ${fechaLarga(p.fecha_cierre)}`],
+    [],
+    ["#", "Actividad", "Descripción / evidencia", "Estado actual", "Fecha / referencia"],
+    ...acts.map((a, i) => [i + 1, a.actividad, a.descripcion, a.estado.toUpperCase(), rangoFechas(a.fecha_inicio, a.fecha_fin)]),
+    [],
+    ["Avance del proyecto", `${avance(acts)}%`],
+  ];
+  const csv = "﻿" + filas.map((f) => f.map(celda).join(";")).join("\r\n");
+  const enlace = document.createElement("a");
+  enlace.href = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
+  enlace.download = `proyecto_${p.nombre.normalize("NFD").replace(/[^\w]+/g, "_")}.csv`;
+  enlace.click();
 }
