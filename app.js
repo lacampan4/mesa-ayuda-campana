@@ -35,7 +35,14 @@ opciones($("fTipo"), TIPOS, "Todos los tipos");
 opciones($("fTecnico"), TECNICOS, "Todos los técnicos");
 opciones($("fSede"), SEDES, "Todas las sedes");
 
+// Supabase avisa cambios de sesión también al volver a la pestaña o renovar el token.
+// Solo recargamos todo cuando realmente entra o sale alguien (no cada vez que vuelves).
+let usuarioActual;
 db.auth.onAuthStateChange((evento, sesion) => {
+  const uid = sesion?.user?.id || null;
+  if (evento === "TOKEN_REFRESHED" || evento === "USER_UPDATED") return;
+  if (uid === usuarioActual && evento !== "PASSWORD_RECOVERY") return;
+  usuarioActual = uid;
   setTimeout(async () => {
     await cargarSesion(sesion);
     // Llegó desde el enlace "olvidé mi contraseña" del correo
@@ -87,17 +94,30 @@ async function cargarSesion(sesion) {
       { titulo: "Mesa de ayuda", items: [["tickets", "Tickets"], ["informes", "Informes de tickets"], ["usuarios", "Usuarios"], ["nuevo", "Crear ticket"]] },
       grupoOEA,
     ], "tickets");
-    mostrar("vistaAdmin"); cargarTicketsAdmin(); escucharTiempoReal();
+    await cargarTicketsAdmin(); escucharTiempoReal();
   } else if (perfil.rol === "oea") {
     construirMenu([["nuevo", "Crear ticket"], grupoOEA], "nuevo");
-    mostrar("vistaUsuario"); cargarMisTickets();
   } else {
     construirMenu([["nuevo", "Crear ticket"], ["reportes", "Reporte de abusos e incidentes OEA"]], "nuevo");
-    mostrar("vistaUsuario"); cargarMisTickets();
   }
   // Módulo Proyectos: solo los correos autorizados (lo valida la base de datos)
   const { data: puede } = await db.rpc("puede_ver_proyectos");
   if (puede === true) $("menu").insertAdjacentHTML("beforeend", `<a class="menu-top" data-ir="proyectos">Proyectos</a>`);
+
+  // Volver a la sección donde estaba (se guarda en la dirección: ...onrender.com/#proyectos)
+  const guardada = location.hash.slice(1);
+  const existe = guardada && document.querySelector(`#menu [data-ir="${CSS.escape(guardada)}"]`);
+  navegar(existe ? guardada : perfil.rol === "admin" ? "tickets" : "nuevo");
+}
+
+function navegar(ir) {
+  cerrarSubmenus(); marcarMenu(ir);
+  history.replaceState(null, "", "#" + ir);
+  if (ir === "proyectos") { mostrar("vistaProyectos"); cargarProyectos(); return; }
+  if (ir === "nuevo") { mostrar("vistaUsuario"); cargarMisTickets(); return; }
+  if (ir === "reportes") { mostrar("vistaReportes"); abrirReportes(); return; }
+  if (ir === "informeoea") { mostrar("vistaInformeOEA"); informeOEA(); return; }
+  mostrar("vistaAdmin"); verPestanaAdmin(ir);
 }
 
 // ----- Menú superior con submenús desplegables -----
@@ -231,18 +251,12 @@ $("menu").addEventListener("click", (e) => {
   const boton = e.target.closest("button.menu-top");
   if (boton) { const g = boton.closest(".menu-grupo"); cerrarSubmenus(g); g.classList.toggle("abierto"); return; }
   const enlace = e.target.closest("[data-ir]"); if (!enlace) return;
-  const ir = enlace.dataset.ir;
-  cerrarSubmenus(); marcarMenu(ir);
-  if (ir === "proyectos") { mostrar("vistaProyectos"); cargarProyectos(); return; }
-  if (ir === "nuevo") { mostrar("vistaUsuario"); cargarMisTickets(); return; }
-  if (ir === "reportes") { mostrar("vistaReportes"); abrirReportes(); return; }
-  if (ir === "informeoea") { mostrar("vistaInformeOEA"); informeOEA(); return; }
-  mostrar("vistaAdmin"); verPestanaAdmin(ir);
+  navegar(enlace.dataset.ir);
 });
 document.querySelectorAll("[data-admin]").forEach((b) => b.onclick = () => verPestanaAdmin(b.dataset.admin));
 
 function verPestanaAdmin(p) {
-  marcarMenu(p);
+  marcarMenu(p); history.replaceState(null, "", "#" + p);
   document.querySelectorAll("[data-admin]").forEach((x) => x.classList.toggle("active", x.dataset.admin === p));
   $("adminTickets").classList.toggle("hidden", p !== "tickets");
   $("adminInformes").classList.toggle("hidden", p !== "informes");
