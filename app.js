@@ -160,27 +160,75 @@ $("formOlvido").onsubmit = async (e) => {
   msg($("authMsg"), "Si el correo está registrado, te llegará un enlace (revisa también Spam).", "ok");
 };
 
+// ----- Correos compartidos -----
+// Varias personas pueden usar el mismo correo: la 1ª queda con el correo normal y las demás
+// con un alias automático (correo+u2@..., correo+u3@...). Al ingresar se prueba la contraseña
+// en las cuentas de ese correo; cada persona tiene una contraseña distinta.
+const normalizarCorreo = (c) => c.trim().toLowerCase();
+const aliasCorreo = (c, n) => { const [u, d] = c.split("@"); return `${u}+u${n}@${d}`; };
+// Cliente aparte (sin guardar sesión) para revisar contraseñas sin abrir sesión en la página
+const dbVerificar = supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY, { auth: { persistSession: false, autoRefreshToken: false, storageKey: "mesa-verificar" } });
+
+// Cuentas ya registradas con ese correo (null si el SQL 9 aún no está instalado)
+async function cuentasRegistradas(correo) {
+  const { data, error } = await db.rpc("cuentas_de_correo", { p_correo: correo });
+  if (error) return null;
+  return data.map((x) => typeof x === "string" ? x : Object.values(x)[0]);
+}
+
 $("formLogin").onsubmit = async (e) => {
   e.preventDefault();
   const f = new FormData(e.target);
+  const correo = normalizarCorreo(f.get("email")), clave = f.get("password");
+  const btn = e.target.querySelector("button"); btn.disabled = true;
   msg($("authMsg"), "Ingresando...");
-  const { error } = await db.auth.signInWithPassword({ email: f.get("email"), password: f.get("password") });
-  if (error) msg($("authMsg"), error.message === "Invalid login credentials" ? "Correo o contraseña incorrectos" : error.message, "error");
-  else msg($("authMsg"), "");
+  let ultimoError = null;
+  const registradas = (await cuentasRegistradas(correo)) || [];
+  const cuentas = [correo, ...registradas.filter((c) => c !== correo)];   // primero el correo tal cual
+  for (const cuenta of cuentas) {
+    const { error } = await db.auth.signInWithPassword({ email: cuenta, password: clave });
+    if (!error) { msg($("authMsg"), ""); btn.disabled = false; return; }
+    ultimoError = error;
+    if (!/invalid login credentials/i.test(error.message)) break;   // otro error (límite, red...): no seguir
+  }
+  btn.disabled = false;
+  msg($("authMsg"), /invalid login credentials/i.test(ultimoError?.message || "") ? "Correo o contraseña incorrectos"
+    : /rate limit|too many/i.test(ultimoError?.message || "") ? "Demasiados intentos. Espera unos minutos e intenta de nuevo."
+    : ultimoError?.message || "No se pudo ingresar", "error");
 };
 
 $("formRegistro").onsubmit = async (e) => {
   e.preventDefault();
   const f = new FormData(e.target);
+  const correo = normalizarCorreo(f.get("email")), clave = f.get("password");
+  const btn = e.target.querySelector("button"); btn.disabled = true;
   msg($("authMsg"), "Creando cuenta...");
-  const { data, error } = await db.auth.signUp({
-    email: f.get("email"), password: f.get("password"),
-    options: { data: { nombre: f.get("nombre").trim(), sede: f.get("sede") } },
-  });
-  if (error) return msg($("authMsg"), /already registered/i.test(error.message)
-    ? "Ese correo ya está registrado. Si es un correo compartido, regístrate con un alias, por ejemplo: auxcartera+laura@lacampana.co"
-    : error.message, "error");
-  e.target.reset();
+  const terminar = (texto, tipo) => { btn.disabled = false; msg($("authMsg"), texto, tipo); };
+
+  // 1) Si el correo ya lo usan otras personas, la contraseña debe ser diferente a la de ellas
+  const existentes = (await cuentasRegistradas(correo)) || [];
+  for (const cuenta of existentes) {
+    const { data: prueba } = await dbVerificar.auth.signInWithPassword({ email: cuenta, password: clave });
+    if (prueba?.session) {
+      await dbVerificar.auth.signOut();
+      return terminar("Otra persona con este correo ya usa esa contraseña. Elige una contraseña diferente.", "error");
+    }
+  }
+  // 2) Crear la cuenta: correo normal si es la primera, si no un alias automático (+u2, +u3...)
+  const candidatos = existentes.length ? [] : [correo];
+  for (let k = Math.max(2, existentes.length + 1); candidatos.length < 6; k++) candidatos.push(aliasCorreo(correo, k));
+  let data, error;
+  for (const email of candidatos) {
+    ({ data, error } = await db.auth.signUp({
+      email, password: clave,
+      options: { data: { nombre: f.get("nombre").trim(), sede: f.get("sede") } },
+    }));
+    if (!error || !/already registered/i.test(error.message)) break;   // creada, o un error distinto
+  }
+  if (error) return terminar(/rate limit|too many/i.test(error.message)
+    ? "Demasiados intentos. Espera unos minutos e intenta de nuevo." : error.message, "error");
+  btn.disabled = false;
+  e.target.reset(); msg($("authMsg"), "");
   if (!data.session) msg($("authMsg"), "Cuenta creada. Revisa tu correo para confirmarla y luego ingresa.", "ok");
 };
 
@@ -300,10 +348,10 @@ async function cargarUsuarios() {
 }
 function pintarUsuarios() {
   const q = $("fUsuario").value.toLowerCase();
-  const lista = usuarios.filter((u) => `${u.nombre} ${u.email} ${u.sede}`.toLowerCase().includes(q));
+  const lista = usuarios.filter((u) => `${u.nombre} ${u.correo || u.email} ${u.sede}`.toLowerCase().includes(q));
   $("tablaUsuarios").innerHTML = `<tr><th>Nombre</th><th>Correo</th><th>Sede</th><th>Rol</th><th>Registrado</th><th>Contraseña</th></tr>` +
     (lista.length ? lista.map((u) => `<tr>
-      <td>${esc(u.nombre)}</td><td>${esc(u.email)}</td><td>${esc(u.sede)}</td>
+      <td>${esc(u.nombre)}</td><td>${esc(u.correo || u.email)}${u.correo && u.correo !== u.email ? `<br><small>correo compartido</small>` : ""}</td><td>${esc(u.sede)}</td>
       <td>${u.rol === "admin" ? "Administrador" : u.rol === "oea" ? "OEA" : "Usuario"}</td><td>${fecha(u.creado_en)}</td>
       <td><button class="btn btn-gray" data-clave="${u.id}">Asignar nueva</button></td></tr>`).join("")
       : `<tr><td colspan="6" class="vacio">No hay usuarios</td></tr>`);
@@ -343,16 +391,52 @@ function pintarTablaAdmin() {
   const cerrado = (t) => ["Resuelto", "Cerrado"].includes(t.estado) ? 1 : 0;
   lista.sort((a, b) => cerrado(a) - cerrado(b) || ordenPrioridad[a.prioridad] - ordenPrioridad[b.prioridad] || new Date(b.creado_en) - new Date(a.creado_en));
 
-  $("tablaAdmin").innerHTML = `<tr><th>No.</th><th>Fecha / hora</th><th>Solicitante</th><th>Sede</th><th>Asunto</th><th>Tipo</th><th>Prioridad</th><th>Asignado</th><th>Estado</th></tr>` +
+  ticketsVisibles = lista.map((t) => t.id);
+  $("tablaAdmin").innerHTML = `<tr><th class="sel-col"><input type="checkbox" id="selTodos" title="Seleccionar todos" ${lista.length && lista.every((t) => seleccionados.has(t.id)) ? "checked" : ""} /></th><th>No.</th><th>Fecha / hora</th><th>Solicitante</th><th>Sede</th><th>Asunto</th><th>Tipo</th><th>Prioridad</th><th>Asignado</th><th>Estado</th></tr>` +
     (lista.length ? lista.map((t) => `<tr class="click" data-id="${t.id}">
+      <td class="sel-col"><input type="checkbox" data-sel="${t.id}" ${seleccionados.has(t.id) ? "checked" : ""} /></td>
       <td><b>#${t.id}</b></td><td>${fecha(t.creado_en)}</td><td>${esc(t.solicitante)}</td><td>${esc(t.sede)}</td>
       <td>${esc(t.asunto)}${t.adjunto_path ? " 📎" : ""}</td><td>${esc(t.tipo)}</td><td>${badgeP(t.prioridad)}</td><td>${esc(t.asignado_a)}</td><td>${badgeE(t.estado)}</td></tr>`).join("")
-      : `<tr><td colspan="9" class="vacio">No hay tickets con esos filtros</td></tr>`);
+      : `<tr><td colspan="10" class="vacio">No hay tickets con esos filtros</td></tr>`);
   etiquetar($("tablaAdmin"));
+  actualizarBotonBorrar();
+}
+
+// ----- Eliminar tickets (solo administradores; la base de datos lo valida) -----
+let seleccionados = new Set(), ticketsVisibles = [];
+function actualizarBotonBorrar() {
+  seleccionados.forEach((id) => { if (!tickets.some((t) => t.id === id)) seleccionados.delete(id); });
+  $("btnBorrarSel").classList.toggle("hidden", seleccionados.size === 0);
+  $("btnBorrarSel").textContent = `Eliminar seleccionados (${seleccionados.size})`;
+}
+$("btnBorrarSel").onclick = () => eliminarTickets([...seleccionados]);
+
+async function eliminarTickets(ids) {
+  if (!ids.length) return false;
+  const texto = ids.length === 1 ? `el ticket #${ids[0]}` : `${ids.length} tickets (${ids.map((i) => "#" + i).join(", ")})`;
+  if (!confirm(`¿Eliminar ${texto}? Esta acción no se puede deshacer.`)) return false;
+  const archivos = tickets.filter((t) => ids.includes(t.id) && t.adjunto_path).map((t) => t.adjunto_path);
+  const { data, error } = await db.from("tickets").delete().in("id", ids).select("id");
+  if (error) { aviso("Error: " + error.message); return false; }
+  if (!data.length) { aviso("No tienes permiso para eliminar tickets"); return false; }
+  if (archivos.length) await db.storage.from("adjuntos").remove(archivos);
+  ids.forEach((id) => seleccionados.delete(id));
+  aviso(data.length === 1 ? `Ticket #${data[0].id} eliminado` : `${data.length} tickets eliminados`);
+  await cargarTicketsAdmin();
+  return true;
 }
 ["fBuscar", "fEstado", "fPrioridad", "fTipo", "fTecnico", "fSede"].forEach((id) => $(id).addEventListener("input", pintarTablaAdmin));
 $("btnSoloMios").onclick = (e) => { soloMios = !soloMios; e.target.classList.toggle("on", soloMios); pintarTablaAdmin(); };
-$("tablaAdmin").onclick = (e) => { const tr = e.target.closest("tr[data-id]"); if (tr) abrirTicket(+tr.dataset.id); };
+$("tablaAdmin").onclick = (e) => {
+  if (e.target.id === "selTodos") {
+    ticketsVisibles.forEach((id) => e.target.checked ? seleccionados.add(id) : seleccionados.delete(id));
+    return pintarTablaAdmin();
+  }
+  const caja = e.target.closest("[data-sel]");
+  if (caja) { caja.checked ? seleccionados.add(+caja.dataset.sel) : seleccionados.delete(+caja.dataset.sel); return actualizarBotonBorrar(); }
+  if (e.target.closest(".sel-col")) return;
+  const tr = e.target.closest("tr[data-id]"); if (tr) abrirTicket(+tr.dataset.id);
+};
 
 // ----- Detalle y gestión del ticket -----
 function abrirTicket(id) {
@@ -381,9 +465,11 @@ function abrirTicket(id) {
       </div>
       <label>Solución / respuesta al usuario<textarea name="solucion" rows="4">${esc(t.solucion || "")}</textarea></label>
       <button class="btn btn-red btn-block">Guardar cambios</button>
+      <button type="button" class="btn btn-peligro btn-block" id="btnBorrarTicket">Eliminar ticket</button>
     </form>`;
   $("modal").classList.remove("hidden");
   $("modalContenido").onclick = abrirAdjuntoClic;
+  $("btnBorrarTicket").onclick = async () => { if (await eliminarTickets([t.id])) cerrarModal(); };
   $("formGestion").onsubmit = async (e) => {
     e.preventDefault();
     const cambios = Object.fromEntries(new FormData(e.target));
@@ -505,14 +591,15 @@ const fechaCorta = (d) => d ? d.split("-").reverse().join("/") : "—";
 
 function pintarReportes() {
   const lista = reportesFiltrados();
-  $("tablaReportes").innerHTML = `<tr><th>No.</th><th>Fecha</th><th>Usuario</th><th>Sede</th><th>Tipo</th><th>Criticidad</th><th>Empleados mes</th><th>Descripción</th><th>Evidencia</th><th>Registró</th></tr>` +
+  $("tablaReportes").innerHTML = `<tr><th>No.</th><th>Fecha</th><th>Usuario</th><th>Sede</th><th>Tipo</th><th>Criticidad</th><th>Empleados mes</th><th>Descripción</th><th>Evidencia</th><th>Registró</th>${perfil.rol === "admin" ? "<th></th>" : ""}</tr>` +
     (lista.length ? lista.map((r) => `<tr>
       <td><b>#${r.id}</b></td><td>${fechaCorta(r.fecha)}</td><td>${esc(r.usuario)}</td><td>${esc(r.sede)}</td>
       <td>${esc(r.tipo_abuso || "—")}</td><td>${badgeC(r.criticidad)}</td>
       <td>${r.empleados_mes}</td><td>${esc(r.descripcion || "—")}</td>
       <td>${r.evidencia_path ? `<a class="link-olvido" data-evid="${esc(r.evidencia_path)}">Ver archivo</a>` : "—"}</td>
-      <td>${esc(r.creado_por_nombre || "")}<br><small>${fecha(r.creado_en)}</small></td></tr>`).join("")
-      : `<tr><td colspan="10" class="vacio">No hay reportes con esos filtros</td></tr>`);
+      <td>${esc(r.creado_por_nombre || "")}<br><small>${fecha(r.creado_en)}</small></td>
+      ${perfil.rol === "admin" ? `<td><button class="btn btn-peligro btn-mini" data-borrar="${r.id}">Eliminar</button></td>` : ""}</tr>`).join("")
+      : `<tr><td colspan="11" class="vacio">No hay reportes con esos filtros</td></tr>`);
   etiquetar($("tablaReportes"));
 }
 $("repFSede").addEventListener("input", pintarReportes);
@@ -520,6 +607,8 @@ $("repFMes").addEventListener("input", pintarReportes);
 
 // Abrir evidencia (enlace temporal privado de 1 hora)
 $("tablaReportes").onclick = async (e) => {
+  const borrar = e.target.closest("[data-borrar]");
+  if (borrar) return eliminarReporte(+borrar.dataset.borrar);
   const ruta = e.target.dataset.evid; if (!ruta) return;
   const ventana = window.open("", "_blank");
   const { data, error } = await db.storage.from("evidencias").createSignedUrl(ruta, 3600);
@@ -794,4 +883,16 @@ function csvProyecto(p, acts) {
   enlace.href = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
   enlace.download = `proyecto_${p.nombre.normalize("NFD").replace(/[^\w]+/g, "_")}.csv`;
   enlace.click();
+}
+
+
+// ----- Eliminar reporte OEA (solo administradores; la base de datos lo valida) -----
+async function eliminarReporte(id) {
+  const r = reportes.find((x) => x.id === id); if (!r) return;
+  if (!confirm(`¿Eliminar el reporte OEA #${id} (${r.usuario}, ${fechaCorta(r.fecha)})? Esta acción no se puede deshacer.`)) return;
+  const { data, error } = await db.from("reportes").delete().eq("id", id).select("id");
+  if (error) return aviso("Error: " + error.message);
+  if (!data.length) return aviso("No tienes permiso para eliminar reportes");
+  if (r.evidencia_path) await db.storage.from("evidencias").remove([r.evidencia_path]);
+  aviso(`Reporte #${id} eliminado`); cargarReportes();
 }

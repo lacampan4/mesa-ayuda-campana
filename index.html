@@ -6,7 +6,7 @@
   <title>Mesa de Ayuda | La Campana</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="styles.css?v=20261028" />
+  <link rel="stylesheet" href="styles.css?v=20261030" />
 </head>
 <body>
 
@@ -47,7 +47,7 @@
 
       <form id="formOlvido" class="form hidden">
         <p class="ayuda">Escribe tu correo y te enviaremos un enlace para crear una contraseña nueva.
-          Si no te llega, pide a Sistemas que te asigne una temporal.</p>
+          Si no te llega, o si usas un correo compartido con otras personas, pide a Sistemas que te asigne una temporal.</p>
         <label>Correo<input type="email" name="email" required /></label>
         <button class="btn btn-red btn-block">Enviar enlace</button>
         <a class="link-olvido" id="lnkVolver">← Volver a ingresar</a>
@@ -57,6 +57,7 @@
         <label>Nombre completo<input name="nombre" required /></label>
         <label>Sede<select name="sede" id="selSede" required></select></label>
         <label>Correo<input type="email" name="email" required /></label>
+        <p class="ayuda">¿Tu área comparte un correo? Puedes registrarte con el mismo; cada persona usa su propia contraseña (diferente a la de sus compañeros).</p>
         <label>Contraseña (mínimo 6)<input type="password" name="password" minlength="6" required /></label>
         <button class="btn btn-red btn-block">Crear cuenta</button>
       </form>
@@ -107,6 +108,7 @@
         <select id="fTecnico"><option value="">Todos los técnicos</option></select>
         <select id="fSede"><option value="">Todas las sedes</option></select>
         <button class="btn btn-gray" id="btnSoloMios">Solo los míos</button>
+        <button class="btn btn-peligro hidden" id="btnBorrarSel">Eliminar seleccionados</button>
       </div>
       <div class="table-wrap"><table class="tabla" id="tablaAdmin"></table></div>
     </div>
@@ -203,7 +205,7 @@
   <div class="toast hidden" id="toast"></div>
 
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
-  <script src="config.js?v=20261028"></script>
-  <script src="app.js?v=20261028"></script>
+  <script src="config.js?v=20261030"></script>
+  <script src="app.js?v=20261030"></script>
 </body>
 </html>
