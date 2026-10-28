@@ -6,7 +6,7 @@
   <title>Mesa de Ayuda | La Campana</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="styles.css?v=20261030" />
+  <link rel="stylesheet" href="styles.css?v=20261031" />
 </head>
 <body>
 
@@ -186,12 +186,25 @@
 
   <!-- ================= PROYECTOS (solo correos autorizados) ================= -->
   <section id="vistaProyectos" class="vista hidden container">
-    <div class="proy-head">
-      <h2 class="card-title">Proyectos</h2>
-      <button class="btn btn-red" id="btnNuevoProyecto">+ Nuevo proyecto</button>
+    <!-- Paso 1: elegir la persona -->
+    <div id="proyPersonas">
+      <div class="proy-head"><h2 class="card-title">Proyectos</h2></div>
+      <p class="ayuda" style="margin-bottom:16px">Selecciona de quién quieres ver los proyectos:</p>
+      <div class="persona-grid" id="personaGrid"></div>
     </div>
-    <div class="proy-lista" id="proyLista"></div>
-    <div id="proyDetalle"></div>
+    <!-- Paso 2: proyectos de esa persona -->
+    <div id="proyContenido" class="hidden">
+      <div class="proy-head">
+        <h2 class="card-title" id="proyTitulo">Proyectos</h2>
+        <div class="proy-head-acciones">
+          <button class="btn btn-gray" id="btnCambiarPersona">← Cambiar persona</button>
+          <button class="btn btn-red" id="btnNuevoProyecto">+ Nuevo proyecto</button>
+        </div>
+      </div>
+      <div class="proy-filtros" id="proyFiltros"></div>
+      <div class="proy-lista" id="proyLista"></div>
+      <div id="proyDetalle"></div>
+    </div>
   </section>
 
   <!-- ================= VENTANA DETALLE TICKET (admin) ================= -->
@@ -205,7 +218,7 @@
   <div class="toast hidden" id="toast"></div>
 
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
-  <script src="config.js?v=20261030"></script>
-  <script src="app.js?v=20261030"></script>
+  <script src="config.js?v=20261031"></script>
+  <script src="app.js?v=20261031"></script>
 </body>
 </html>

@@ -1,6 +1,3 @@
-// =====================================================================
-//  MESA DE AYUDA LA CAMPANA - Lógica principal (JavaScript puro)
-// =====================================================================
 const db = supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
 const $ = (id) => document.getElementById(id);
 
@@ -325,6 +322,7 @@ $("menu").addEventListener("click", (e) => {
   const boton = e.target.closest("button.menu-top");
   if (boton) { const g = boton.closest(".menu-grupo"); cerrarSubmenus(g); g.classList.toggle("abierto"); return; }
   const enlace = e.target.closest("[data-ir]"); if (!enlace) return;
+  if (enlace.dataset.ir === "proyectos") elegirPersona(null);   // al entrar por el menú, pedir la persona
   navegar(enlace.dataset.ir);
 });
 document.querySelectorAll("[data-admin]").forEach((b) => b.onclick = () => verPestanaAdmin(b.dataset.admin));
@@ -708,6 +706,22 @@ async function informeOEA() {
 //  PROYECTOS (solo correos autorizados: ver 6_oea_admin_y_proyectos.sql)
 // =====================================================================
 let proyectos = [], actividades = [], proyectoSel = null;
+// Personas que tienen proyectos (para agregar a alguien, súmalo a esta lista)
+const ENCARGADOS_PROYECTOS = ["Santiago", "Esteban"];
+let personaSel = null, filtroProy = "todos";
+try { personaSel = sessionStorage.getItem("proyPersona"); } catch (_) {}
+function elegirPersona(nombre) {
+  personaSel = nombre; filtroProy = "todos"; proyectoSel = null;
+  try { nombre ? sessionStorage.setItem("proyPersona", nombre) : sessionStorage.removeItem("proyPersona"); } catch (_) {}
+}
+// Estado del proyecto según sus actividades
+function estadoProyecto(acts) {
+  if (acts.length && acts.every((a) => a.estado === "Realizado")) return "Desarrollado";
+  if (acts.some((a) => a.estado !== "Pendiente")) return "En proceso";
+  return "Sin iniciar";
+}
+const actsDe = (p) => actividades.filter((a) => a.proyecto_id === p.id);
+const personasProyectos = () => [...new Set([...ENCARGADOS_PROYECTOS, ...proyectos.map((p) => p.encargado).filter(Boolean)])];
 const ESTADOS_ACT = ["Pendiente", "En proceso", "Realizado"];
 const MESES = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"];
 const partes = (d) => d.split("-").map(Number);                       // "2026-08-06" -> [2026, 8, 6]
@@ -729,22 +743,55 @@ async function cargarProyectos(idSeleccionar) {
   ]);
   if (rp.error || ra.error) return aviso("Error: " + (rp.error || ra.error).message);
   proyectos = rp.data; actividades = ra.data;
-  const id = idSeleccionar ?? proyectoSel ?? proyectos[0]?.id;
-  proyectoSel = proyectos.some((p) => p.id === id) ? id : proyectos[0]?.id ?? null;
+  if (idSeleccionar) proyectoSel = idSeleccionar;
   pintarProyectos();
 }
 
 function pintarProyectos() {
-  $("proyLista").innerHTML = proyectos.length ? proyectos.map((p) => {
-    const acts = actividades.filter((a) => a.proyecto_id === p.id), av = avance(acts);
+  const enPersonas = !personaSel;
+  $("proyPersonas").classList.toggle("hidden", !enPersonas);
+  $("proyContenido").classList.toggle("hidden", enPersonas);
+  if (enPersonas) return pintarPersonas();
+
+  const suyos = proyectos.filter((p) => (p.encargado || "") === personaSel);
+  const cuenta = (e) => suyos.filter((p) => estadoProyecto(actsDe(p)) === e).length;
+  $("proyTitulo").textContent = `Proyectos de ${personaSel}`;
+  $("proyFiltros").innerHTML = [["todos", "Todos", suyos.length], ["En proceso", "En proceso", cuenta("En proceso")],
+    ["Sin iniciar", "Sin iniciar", cuenta("Sin iniciar")], ["Desarrollado", "Desarrollados", cuenta("Desarrollado")]]
+    .map(([k, t, n]) => `<button class="tab ${filtroProy === k ? "active" : ""}" data-filtro="${k}">${t} (${n})</button>`).join("");
+
+  const lista = suyos.filter((p) => filtroProy === "todos" || estadoProyecto(actsDe(p)) === filtroProy);
+  if (!lista.some((p) => p.id === proyectoSel)) proyectoSel = lista[0]?.id ?? null;
+  $("proyLista").innerHTML = lista.length ? lista.map((p) => {
+    const acts = actsDe(p), av = avance(acts), est = estadoProyecto(acts);
     return `<button class="proy-card ${p.id === proyectoSel ? "sel" : ""}" data-proy="${p.id}">
+      <span class="proy-estado pe-${cls(est)}">${est.toUpperCase()}</span>
       <b>${esc(p.nombre)}</b>
       <span>${acts.length} actividades · Cierre: ${p.fecha_cierre ? fechaLarga(p.fecha_cierre) : "por definir"}</span>
       <div class="barra-bg"><div class="barra-fill" style="width:${av}%"></div></div>
       <small>${av}% realizado</small></button>`;
-  }).join("") : `<p class="vacio">Aún no hay proyectos. Crea el primero con “+ Nuevo proyecto”.</p>`;
+  }).join("") : `<p class="vacio">${suyos.length ? "No hay proyectos en este estado." : `${esc(personaSel)} aún no tiene proyectos. Crea el primero con “+ Nuevo proyecto”.`}</p>`;
   pintarCronograma();
 }
+
+function pintarPersonas() {
+  $("personaGrid").innerHTML = personasProyectos().map((n) => {
+    const suyos = proyectos.filter((p) => p.encargado === n);
+    const c = (e) => suyos.filter((p) => estadoProyecto(actsDe(p)) === e).length;
+    return `<button class="persona-card" data-persona="${esc(n)}">
+      <span class="persona-avatar">${esc(n.charAt(0).toUpperCase())}</span>
+      <b>${esc(n)}</b>
+      <span>${suyos.length} proyecto${suyos.length === 1 ? "" : "s"}</span>
+      <div class="persona-chips">
+        <span class="proy-estado pe-En-proceso">${c("En proceso")} en proceso</span>
+        <span class="proy-estado pe-Sin-iniciar">${c("Sin iniciar")} sin iniciar</span>
+        <span class="proy-estado pe-Desarrollado">${c("Desarrollado")} desarrollados</span>
+      </div></button>`;
+  }).join("");
+}
+$("personaGrid").onclick = (e) => { const c = e.target.closest("[data-persona]"); if (c) { elegirPersona(c.dataset.persona); pintarProyectos(); } };
+$("btnCambiarPersona").onclick = () => { elegirPersona(null); pintarProyectos(); };
+$("proyFiltros").onclick = (e) => { const b = e.target.closest("[data-filtro]"); if (b) { filtroProy = b.dataset.filtro; proyectoSel = null; pintarProyectos(); } };
 $("proyLista").onclick = (e) => { const c = e.target.closest("[data-proy]"); if (c) { proyectoSel = +c.dataset.proy; pintarProyectos(); } };
 
 function pintarCronograma() {
@@ -798,7 +845,10 @@ function formProyecto(p) {
     <h2 class="card-title">${p ? "Editar proyecto" : "Nuevo proyecto"}</h2>
     <form class="form" id="formProy">
       <label>Nombre del proyecto<input name="nombre" required minlength="3" maxlength="150" value="${esc(p?.nombre || "")}" /></label>
-      <label>Responsable<input name="responsable" maxlength="120" value="${esc(p?.responsable || "")}" placeholder="Ej: Sistemas" /></label>
+      <div class="row">
+        <label>Proyecto de<select name="encargado" required>${personasProyectos().map((n) => `<option ${n === (p?.encargado || personaSel) ? "selected" : ""}>${esc(n)}</option>`).join("")}</select></label>
+        <label>Responsable<input name="responsable" maxlength="120" value="${esc(p?.responsable || "")}" placeholder="Ej: Santiago Lozano" /></label>
+      </div>
       <div class="row">
         <label>Fecha de inicio<input type="date" name="fecha_inicio" value="${p?.fecha_inicio || ""}" /></label>
         <label>Cierre objetivo<input type="date" name="fecha_cierre" value="${p?.fecha_cierre || ""}" /></label>
@@ -811,12 +861,14 @@ function formProyecto(p) {
   $("formProy").onsubmit = async (e) => {
     e.preventDefault();
     const f = Object.fromEntries(new FormData(e.target));
-    const datos = { nombre: f.nombre.trim(), responsable: f.responsable.trim() || null, descripcion: f.descripcion.trim() || null,
+    const datos = { nombre: f.nombre.trim(), encargado: f.encargado, responsable: f.responsable.trim() || null, descripcion: f.descripcion.trim() || null,
       fecha_inicio: f.fecha_inicio || null, fecha_cierre: f.fecha_cierre || null };
     const r = p ? await db.from("proyectos").update(datos).eq("id", p.id).select().single()
                 : await db.from("proyectos").insert(datos).select().single();
     if (r.error) return msg($("proyMsg"), "Error: " + r.error.message, "error");
-    cerrarModal(); aviso(p ? "Proyecto actualizado" : "Proyecto creado"); cargarProyectos(r.data.id);
+    cerrarModal(); aviso(p ? "Proyecto actualizado" : "Proyecto creado");
+    if (datos.encargado !== personaSel) elegirPersona(datos.encargado);
+    cargarProyectos(r.data.id);
   };
 }
 

@@ -211,3 +211,21 @@ input:focus, select:focus, textarea:focus { outline: 2px solid var(--rojo); bord
 .btn-peligro:hover { background: var(--rojo); color: #fff; }
 .sel-col { width: 36px; text-align: center; }
 .sel-col input { width: 18px; height: 18px; cursor: pointer; accent-color: var(--rojo); }
+
+/* ================= PROYECTOS POR PERSONA ================= */
+.persona-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 16px; }
+.persona-card { background: #fff; border: 2px solid transparent; border-radius: var(--radio); padding: 22px; cursor: pointer; font-family: "Poppins", sans-serif;
+  box-shadow: 0 4px 18px rgba(0,0,0,.06); display: flex; flex-direction: column; align-items: center; gap: 6px; text-align: center; transition: .15s; }
+.persona-card:hover { border-color: var(--rojo); transform: translateY(-2px); }
+.persona-card b { font-size: 20px; } .persona-card > span { color: var(--gris); font-size: 14px; }
+.persona-avatar { width: 64px; height: 64px; border-radius: 50%; background: var(--rojo); color: #fff !important; font-size: 28px !important; font-weight: 800; display: flex; align-items: center; justify-content: center; }
+.persona-chips { display: flex; flex-wrap: wrap; gap: 6px; justify-content: center; margin-top: 6px; }
+.proy-head-acciones { display: flex; gap: 10px; flex-wrap: wrap; }
+.proy-filtros { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 16px; max-width: 720px; }
+.proy-filtros .tab { flex: 1 1 auto; background: #fff; }
+.proy-filtros .tab.active { background: var(--rojo); }
+.proy-estado { align-self: flex-start; font-size: 11px; font-weight: 700; padding: 3px 10px; border-radius: 20px; letter-spacing: .3px; }
+.persona-card .proy-estado { align-self: auto; }
+.pe-Desarrollado { background: #e3f4d9; color: #3c8a1e; }
+.pe-En-proceso { background: #fff3cf; color: #b58a00; }
+.pe-Sin-iniciar { background: #eee; color: #666; }
