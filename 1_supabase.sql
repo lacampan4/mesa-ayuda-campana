@@ -34,6 +34,7 @@ returns boolean language sql immutable as $$
     'sistemas@lacampana.co',
     'sistemasnogalescampana@gmail.com',
     'lilianaibanez@lacampana.co',
+    'ivanibanez@lacampana.co',
     'campsistem789@gmail.com'
   );
 $$;

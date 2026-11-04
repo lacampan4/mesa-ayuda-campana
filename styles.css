@@ -19,6 +19,7 @@ body { margin: 0; font-family: "Poppins", Arial, sans-serif; background: var(--g
 .topbar { background: var(--rojo); color: #fff; position: sticky; top: 0; z-index: 20; box-shadow: 0 2px 8px rgba(0,0,0,.2); }
 .topbar-inner { max-width: 1300px; margin: 0 auto; padding: 10px 16px; display: flex; align-items: center; gap: 28px; flex-wrap: wrap; }
 .logo { display: flex; align-items: center; gap: 10px; color: #fff; text-decoration: none; }
+.logo-img { height: 62px; width: auto; display: block; }
 .logo-icon { width: 40px; height: 46px; border: 7px solid #fff; border-bottom: none; border-radius: 22px 22px 0 0; position: relative; }
 .logo-icon::after { content: ""; position: absolute; width: 10px; height: 10px; background: #fff; border-radius: 50%; left: 8px; bottom: -4px; }
 .logo-text { font-size: 38px; font-weight: 500; line-height: .9; letter-spacing: -1px; position: relative; padding-top: 14px; }
@@ -118,6 +119,7 @@ input:focus, select:focus, textarea:focus { outline: 2px solid var(--rojo); bord
 @media (max-width: 700px) {
   .topbar { position: static; }
   .topbar-inner { gap: 10px 16px; padding: 10px 16px 0; }
+  .logo-img { height: 44px; }
   .logo-icon { width: 32px; height: 38px; border-width: 6px; }
   .logo-text { font-size: 26px; padding-top: 10px; }
   .logo-text small { font-size: 14px; }
