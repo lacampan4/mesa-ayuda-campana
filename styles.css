@@ -231,3 +231,15 @@ input:focus, select:focus, textarea:focus { outline: 2px solid var(--rojo); bord
 .pe-Desarrollado { background: #e3f4d9; color: #3c8a1e; }
 .pe-En-proceso { background: #fff3cf; color: #b58a00; }
 .pe-Sin-iniciar { background: #eee; color: #666; }
+
+/* Enlace "Cambiar de empresa" debajo del formulario de ingreso */
+.volver-portal {
+  position: absolute; top: 20px; right: 24px; z-index: 5;
+  display: inline-flex; align-items: center; gap: 8px; padding: 9px 16px; border-radius: 999px;
+  background: rgba(255,255,255,.95); color: var(--rojo); font-weight: 600; font-size: 14px; text-decoration: none;
+  box-shadow: 0 6px 18px rgba(0,0,0,.35); transition: .15s;
+}
+.volver-portal svg { width: 18px; height: 18px; fill: currentColor; }
+.volver-portal:hover { background: var(--rojo); color: #fff; transform: translateY(-1px); }
+#vistaAuth { position: relative; }
+@media (max-width: 700px) { .volver-portal { top: 12px; right: 12px; padding: 7px 12px; font-size: 13px; } #vistaAuth.hero { padding-top: 64px; } }

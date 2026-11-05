@@ -3,6 +3,9 @@
 // =====================================================================
 const db = supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
 const $ = (id) => document.getElementById(id);
+// Enlace para volver a la pantalla de elegir empresa (PORTAL_URL va en config.js; si no está, no se muestra)
+if (typeof PORTAL_URL !== "undefined" && PORTAL_URL) $("lnkPortal").setAttribute("href", PORTAL_URL);
+if ($("lnkPortal").getAttribute("href") !== "#") $("lnkPortal").classList.remove("hidden");
 
 let perfil = null;        // datos del usuario logueado
 let tickets = [];         // tickets cargados
@@ -185,16 +188,20 @@ $("formLogin").onsubmit = async (e) => {
   let ultimoError = null;
   const registradas = (await cuentasRegistradas(correo)) || [];
   const cuentas = [correo, ...registradas.filter((c) => c !== correo)];   // primero el correo tal cual
+  let sinConfirmar = false;
   for (const cuenta of cuentas) {
     const { error } = await db.auth.signInWithPassword({ email: cuenta, password: clave });
     if (!error) { msg($("authMsg"), ""); btn.disabled = false; return; }
     ultimoError = error;
-    if (!/invalid login credentials/i.test(error.message)) break;   // otro error (límite, red...): no seguir
+    if (/not confirmed/i.test(error.message)) { sinConfirmar = true; continue; }   // cuenta sin confirmar: probar las demás
+    if (!/invalid login credentials/i.test(error.message)) break;               // límite de intentos, red...: no seguir
   }
   btn.disabled = false;
-  msg($("authMsg"), /invalid login credentials/i.test(ultimoError?.message || "") ? "Correo o contraseña incorrectos"
-    : /rate limit|too many/i.test(ultimoError?.message || "") ? "Demasiados intentos. Espera unos minutos e intenta de nuevo."
-    : ultimoError?.message || "No se pudo ingresar", "error");
+  const m = ultimoError?.message || "";
+  msg($("authMsg"), sinConfirmar ? "Tu cuenta está pendiente de confirmar el correo. Pide a Sistemas que la active."
+    : /invalid login credentials/i.test(m) ? "Correo o contraseña incorrectos"
+    : /rate limit|too many/i.test(m) ? "Demasiados intentos. Espera unos minutos e intenta de nuevo."
+    : m || "No se pudo ingresar", "error");
 };
 
 $("formRegistro").onsubmit = async (e) => {
@@ -211,7 +218,7 @@ $("formRegistro").onsubmit = async (e) => {
     const { data: prueba } = await dbVerificar.auth.signInWithPassword({ email: cuenta, password: clave });
     if (prueba?.session) {
       await dbVerificar.auth.signOut();
-      return terminar("Otra persona con este correo ya usa esa contraseña. Elige una contraseña diferente.", "error");
+      return terminar("Ya existe una cuenta con este correo y esta misma contraseña. Si eres tú, entra por la pestaña “Ingresar”. Si eres otra persona del área, elige una contraseña diferente.", "error");
     }
   }
   // 2) Crear la cuenta: correo normal si es la primera, si no un alias automático (+u2, +u3...)
@@ -289,6 +296,9 @@ $("formTicket").onsubmit = async (e) => {
   $("waBox").classList.add("hidden");
   const btn = e.target.querySelector("button"); btn.disabled = true;
   const f = Object.fromEntries(new FormData(e.target));
+  // Validar antes de enviar (la base de datos exige asunto ≥ 3 y descripción ≥ 5 caracteres)
+  if (f.asunto.trim().length < 3) { btn.disabled = false; return msg($("ticketMsg"), "El asunto debe tener mínimo 3 caracteres.", "error"); }
+  if (f.descripcion.trim().length < 5) { btn.disabled = false; return msg($("ticketMsg"), "Describe el problema con un poco más de detalle (mínimo 5 caracteres).", "error"); }
   const archivo = $("ticketArchivo").files[0];
   let adjunto_path = null, adjunto_nombre = null;
   if (archivo) {
@@ -304,7 +314,8 @@ $("formTicket").onsubmit = async (e) => {
     adjunto_path, adjunto_nombre,
   }).select().single();
   btn.disabled = false;
-  if (error) return msg($("ticketMsg"), "Error: " + error.message, "error");
+  if (error) return msg($("ticketMsg"), /desc/i.test(error.message) ? "Describe el problema con un poco más de detalle (mínimo 5 caracteres)."
+    : /asunto/i.test(error.message) ? "El asunto debe tener mínimo 3 caracteres." : "Error: " + error.message, "error");
   e.target.reset();
   msg($("ticketMsg"), "");
   mostrarWhatsApp(data);
@@ -829,8 +840,6 @@ function pintarCronograma() {
         <button class="btn btn-red" id="btnNuevaAct">+ Agregar actividad</button>
         <button class="btn btn-gray" id="btnEditarProy">Editar proyecto</button>
         <button class="btn btn-green" id="btnCSVProy">Descargar Excel (CSV)</button>
-        <button class="btn btn-green" id="btnCargarExcel">Cargar Excel</button>
-        <input type="file" id="archivoExcel" accept=".xlsx,.xls,.csv" class="hidden" />
         <button class="btn btn-gray" id="btnBorrarProy">Eliminar proyecto</button>
       </div>
       <div class="table-wrap"><table class="tabla crono-tabla" id="tablaCrono">
@@ -858,8 +867,6 @@ function pintarCronograma() {
   $("btnEditarProy").onclick = () => formProyecto(p);
   $("btnBorrarProy").onclick = () => borrarProyecto(p);
   $("btnCSVProy").onclick = () => csvProyecto(p, acts);
-  $("btnCargarExcel").onclick = () => $("archivoExcel").click();
-  $("archivoExcel").onchange = (e) => { const f = e.target.files[0]; e.target.value = ""; if (f) importarExcel(p, acts, f); };
   $("tablaCrono").onclick = (e) => { const b = e.target.closest("[data-act]"); if (b) formActividad(actividades.find((a) => a.id === +b.dataset.act)); };
 }
 
@@ -960,64 +967,6 @@ function csvProyecto(p, acts) {
   enlace.href = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
   enlace.download = `proyecto_${p.nombre.normalize("NFD").replace(/[^\w]+/g, "_")}.csv`;
   enlace.click();
-}
-
-// ----- Cargar Excel: crea actividades desde un .xlsx/.csv (mismas columnas que el de descarga) -----
-// El lector (SheetJS) se carga solo cuando se usa, para no hacer más pesada la página
-const cargarLectorExcel = () => window.XLSX ? Promise.resolve() : new Promise((ok, mal) => {
-  const s = document.createElement("script");
-  s.src = "https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js";
-  s.onload = ok; s.onerror = () => mal(new Error("No se pudo cargar el lector de Excel"));
-  document.head.append(s);
-});
-const sinTilde = (t) => String(t ?? "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().trim();
-// Fecha de Excel (número de serie) o texto dd/mm/aaaa o aaaa-mm-dd -> "aaaa-mm-dd"; otra cosa -> null
-function fechaExcel(v) {
-  const d2 = (n) => String(n).padStart(2, "0");
-  // +1e-3: algunos archivos guardan la fecha como 46239.9998 en vez de 46240
-  if (typeof v === "number") { const f = XLSX.SSF.parse_date_code(Math.floor(v + 1e-3)); return f ? `${f.y}-${d2(f.m)}-${d2(f.d)}` : null; }
-  let m = String(v ?? "").trim().match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
-  if (m) return `${m[1]}-${d2(m[2])}-${d2(m[3])}`;
-  m = String(v ?? "").trim().match(/^(\d{1,2})[\/.-](\d{1,2})[\/.-](\d{4})$/);
-  return m ? `${m[3]}-${d2(m[2])}-${d2(m[1])}` : null;
-}
-// Convierte las filas de la hoja en actividades. Busca la fila de títulos que tenga "Actividad"
-// y lee hasta la primera fila vacía (así sirve también el CSV que descarga la app).
-function filasAActividades(filas) {
-  const ini = filas.findIndex((f) => f.some((c) => sinTilde(c) === "actividad"));
-  if (ini < 0) throw new Error('No se encontró una columna llamada "Actividad"');
-  const tit = filas[ini].map(sinTilde), col = (...ns) => tit.findIndex((t) => ns.some((n) => t.startsWith(n)));
-  const cAct = tit.indexOf("actividad"), cDesc = col("descripcion"), cEst = col("estado"),
-        cIni = col("desde", "fecha inicio", "inicio"), cFin = col("hasta", "fecha fin", "fin"), cFecha = col("fecha");
-  const res = [];
-  for (const f of filas.slice(ini + 1)) {
-    if (!f.some((c) => String(c ?? "").trim())) break;
-    const actividad = String(f[cAct] ?? "").trim().slice(0, 200);
-    if (actividad.length < 2) continue;
-    const est = ESTADOS_ACT.find((e) => sinTilde(e) === sinTilde(f[cEst])) || "Pendiente";
-    let fecha_inicio = cIni >= 0 ? fechaExcel(f[cIni]) : null, fecha_fin = cFin >= 0 ? fechaExcel(f[cFin]) : null;
-    if (cIni < 0 && cFin < 0 && cFecha >= 0) fecha_inicio = fechaExcel(f[cFecha]);
-    if (fecha_inicio && fecha_fin && fecha_fin < fecha_inicio) [fecha_inicio, fecha_fin] = [fecha_fin, fecha_inicio];
-    res.push({ actividad, descripcion: cDesc >= 0 ? String(f[cDesc] ?? "").trim().slice(0, 5000) || null : null,
-      estado: est, fecha_inicio, fecha_fin });
-  }
-  return res;
-}
-async function importarExcel(p, acts, archivo) {
-  try {
-    await cargarLectorExcel();
-    const texto = /\.csv$/i.test(archivo.name);
-    // raw en CSV: deja las fechas como texto para leerlas dd/mm/aaaa (si no, SheetJS las toma como mm/dd)
-    const libro = XLSX.read(await archivo.arrayBuffer(), { type: "array", raw: texto });
-    const filas = XLSX.utils.sheet_to_json(libro.Sheets[libro.SheetNames[0]], { header: 1, raw: true, defval: "" });
-    const nuevas = filasAActividades(filas);
-    if (!nuevas.length) return aviso("El archivo no tiene actividades para cargar");
-    if (!confirm(`Se agregarán ${nuevas.length} actividades al proyecto "${p.nombre}". ¿Continuar?`)) return;
-    const base = Math.max(0, ...acts.map((a) => a.orden));
-    const { error } = await db.from("proyecto_actividades").insert(nuevas.map((a, i) => ({ ...a, proyecto_id: p.id, orden: base + i + 1 })));
-    if (error) return aviso("Error: " + error.message);
-    aviso(`${nuevas.length} actividades cargadas`); cargarProyectos();
-  } catch (err) { aviso("Error al leer el archivo: " + err.message); }
 }
 
 
