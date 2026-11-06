@@ -3,9 +3,6 @@
 // =====================================================================
 const db = supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
 const $ = (id) => document.getElementById(id);
-// Enlace para volver a la pantalla de elegir empresa (PORTAL_URL va en config.js; si no está, no se muestra)
-if (typeof PORTAL_URL !== "undefined" && PORTAL_URL) $("lnkPortal").setAttribute("href", PORTAL_URL);
-if ($("lnkPortal").getAttribute("href") !== "#") $("lnkPortal").classList.remove("hidden");
 
 let perfil = null;        // datos del usuario logueado
 let tickets = [];         // tickets cargados
@@ -16,6 +13,7 @@ const esc = (t) => String(t ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "
 const fecha = (f) => f ? new Date(f).toLocaleString("es-CO", { timeZone: "America/Bogota", dateStyle: "short", timeStyle: "short" }) : "—";
 const cls = (t) => String(t).replace(/\s+/g, "-");
 const badgeP = (p) => `<span class="badge p-${cls(p)}">${esc(p)}</span>`;
+const badgeEmp = (e) => `<span class="badge emp-${(e || "La Campana") === "Formacero" ? "fc" : "lc"}">${esc(e || "La Campana")}</span>`;
 const badgeE = (e) => `<span class="badge e-${cls(e)}">${esc(e)}</span>`;
 const opciones = (sel, lista, primero) => { sel.innerHTML = (primero ? `<option value="">${primero}</option>` : "") + lista.map((x) => `<option>${esc(x)}</option>`).join(""); };
 function aviso(texto) { const t = $("toast"); t.textContent = texto; t.classList.remove("hidden"); clearTimeout(t._t); t._t = setTimeout(() => t.classList.add("hidden"), 3500); }
@@ -28,7 +26,20 @@ function etiquetar(tabla) {
 function mostrar(vista) { ["vistaAuth", "vistaUsuario", "vistaAdmin", "vistaReportes", "vistaInformeOEA", "vistaProyectos"].forEach((v) => $(v).classList.toggle("hidden", v !== vista)); }
 
 // ---------------- Inicio ----------------
-opciones($("selSede"), SEDES, "Selecciona tu sede");
+// Empresas que atiende la mesa de ayuda (si cambias la lista, cámbiala también en 11_empresas.sql)
+const EMPRESAS = ["La Campana", "Formacero"];
+opciones($("selEmpresa"), EMPRESAS, "Selecciona la empresa");
+opciones($("fEmpresa"), EMPRESAS, "Todas las empresas");
+// Sedes de La Campana (Formacero es una sola sede y se asigna sola)
+const SEDE_FORMACERO = "FORMACERO";
+opciones($("selSede"), SEDES.filter((x) => !/formacero/i.test(x)), "Selecciona tu sede");
+// Registro: primero la empresa; la sede solo se pide si es La Campana
+$("selEmpresaReg").onchange = () => {
+  const campana = $("selEmpresaReg").value === "La Campana";
+  $("lblSede").classList.toggle("hidden", !campana);
+  $("selSede").required = campana;
+  if (!campana) $("selSede").value = "";
+};
 opciones($("selTipo"), TIPOS, "Selecciona");
 opciones($("selPrioridad"), PRIORIDADES, "Selecciona");
 opciones($("selTecnico"), TECNICOS, "Selecciona a quién va dirigido");
@@ -87,25 +98,31 @@ async function cargarSesion(sesion) {
   const { data, error } = await db.from("perfiles").select("*").eq("id", sesion.user.id).single();
   if (error) { aviso("No se encontró tu perfil: " + error.message); return; }
   perfil = data;
+  empresaSugerida();
   $("userName").textContent = perfil.nombre;
   $("userSede").textContent = perfil.sede + (perfil.rol === "admin" ? " · Administrador" : perfil.rol === "oea" ? " · OEA" : "");
   $("userBox").classList.remove("hidden");
 
-  const grupoOEA = { titulo: "OEA", items: [["reportes", "Reportar abuso o incidente"], ["informeoea", "Informe OEA"]] };
+  // Permisos:
+  //  - Reportar OEA: solo personas de La Campana (sede distinta de Formacero).
+  //  - Informes de tickets y Proyectos: solo administradores.
+  //  - Informe OEA y todos los reportes OEA: administradores y el rol OEA (Jaired).
+  //  La base de datos también lo valida (12_permisos_formacero.sql).
+  const esFormacero = /formacero/i.test(perfil.sede || "");
   if (perfil.rol === "admin") {
     construirMenu([
       { titulo: "Mesa de ayuda", items: [["tickets", "Tickets"], ["informes", "Informes de tickets"], ["usuarios", "Usuarios"], ["nuevo", "Crear ticket"]] },
-      grupoOEA,
+      { titulo: "OEA", items: [...(esFormacero ? [] : [["reportes", "Reportar abuso o incidente"]]), ["informeoea", "Informe OEA"]] },
     ], "tickets");
+    $("menu").insertAdjacentHTML("beforeend", `<a class="menu-top" data-ir="proyectos">Proyectos</a>`);
     await cargarTicketsAdmin(); escucharTiempoReal();
   } else if (perfil.rol === "oea") {
-    construirMenu([["nuevo", "Crear ticket"], grupoOEA], "nuevo");
+    construirMenu([["nuevo", "Crear ticket"], { titulo: "OEA", items: [["reportes", "Reportar abuso o incidente"], ["informeoea", "Informe OEA"]] }], "nuevo");
+  } else if (esFormacero) {
+    construirMenu([["nuevo", "Crear ticket"]], "nuevo");
   } else {
     construirMenu([["nuevo", "Crear ticket"], ["reportes", "Reporte de abusos e incidentes OEA"]], "nuevo");
   }
-  // Módulo Proyectos: solo los correos autorizados (lo valida la base de datos)
-  const { data: puede } = await db.rpc("puede_ver_proyectos");
-  if (puede === true) $("menu").insertAdjacentHTML("beforeend", `<a class="menu-top" data-ir="proyectos">Proyectos</a>`);
 
   // Volver a la sección donde estaba (se guarda en la dirección: ...onrender.com/#proyectos)
   const guardada = location.hash.slice(1);
@@ -209,6 +226,8 @@ $("formRegistro").onsubmit = async (e) => {
   const f = new FormData(e.target);
   const correo = normalizarCorreo(f.get("email")), clave = f.get("password");
   const btn = e.target.querySelector("button"); btn.disabled = true;
+  const sedeReg = f.get("empresa_reg") === "Formacero" ? SEDE_FORMACERO : f.get("sede");
+  if (!sedeReg) { btn.disabled = false; return msg($("authMsg"), "Selecciona tu sede", "error"); }
   msg($("authMsg"), "Creando cuenta...");
   const terminar = (texto, tipo) => { btn.disabled = false; msg($("authMsg"), texto, tipo); };
 
@@ -228,14 +247,14 @@ $("formRegistro").onsubmit = async (e) => {
   for (const email of candidatos) {
     ({ data, error } = await db.auth.signUp({
       email, password: clave,
-      options: { data: { nombre: f.get("nombre").trim(), sede: f.get("sede") } },
+      options: { data: { nombre: f.get("nombre").trim(), sede: sedeReg } },
     }));
     if (!error || !/already registered/i.test(error.message)) break;   // creada, o un error distinto
   }
   if (error) return terminar(/rate limit|too many/i.test(error.message)
     ? "Demasiados intentos. Espera unos minutos e intenta de nuevo." : error.message, "error");
   btn.disabled = false;
-  e.target.reset(); msg($("authMsg"), "");
+  e.target.reset(); $("selEmpresaReg").onchange(); msg($("authMsg"), "");
   if (!data.session) msg($("authMsg"), "Cuenta creada. Revisa tu correo para confirmarla y luego ingresa.", "ok");
 };
 
@@ -259,6 +278,12 @@ $("btnSalir").onclick = async () => {
   btn.disabled = false; btn.textContent = "Salir";
 };
 
+// Empresa preseleccionada al crear ticket: Formacero si la sede dice "Formacero", si no La Campana
+function empresaSugerida() {
+  if (!perfil) return;
+  $("selEmpresa").value = /formacero/i.test(perfil.sede || "") ? "Formacero" : "La Campana";
+}
+
 // ---------------- WHATSAPP ----------------
 const ICONO_WA = `<svg viewBox="0 0 24 24"><path d="M12 2a10 10 0 0 0-8.6 15.1L2 22l5-1.3A10 10 0 1 0 12 2zm0 18.2a8.2 8.2 0 0 1-4.2-1.2l-.3-.2-3 .8.8-2.9-.2-.3A8.2 8.2 0 1 1 12 20.2zm4.5-6.1c-.2-.1-1.5-.7-1.7-.8s-.4-.1-.6.1-.7.8-.8 1-.3.2-.5.1a6.7 6.7 0 0 1-3.3-2.9c-.3-.4.2-.4.7-1.3.1-.2 0-.3 0-.4l-.8-1.8c-.2-.5-.4-.4-.6-.4h-.5a1 1 0 0 0-.7.3 3 3 0 0 0-.9 2.2 5.2 5.2 0 0 0 1.1 2.7 11.8 11.8 0 0 0 4.5 4c1.7.7 2.3.8 3.2.6a2.7 2.7 0 0 0 1.8-1.2 2.2 2.2 0 0 0 .1-1.3c0-.1-.2-.2-.4-.3z"/></svg>`;
 
@@ -266,9 +291,10 @@ function linkWhatsApp(t) {
   const numero = String(WHATSAPP[t.asignado_a] || "").replace(/\D/g, "");
   if (numero.length < 10) return null; // número no configurado en config.js
   const texto =
-`*Mesa de Ayuda La Campana*
+`*Mesa de Ayuda · Soporte de Sistemas*
 *Ticket #${t.id}*
 
+*Empresa:* ${t.empresa || "La Campana"}
 *Solicitante:* ${t.solicitante}
 *Sede:* ${t.sede}
 *Fecha:* ${fecha(t.creado_en)}
@@ -310,13 +336,13 @@ $("formTicket").onsubmit = async (e) => {
     if (errSubida) { btn.disabled = false; return msg($("ticketMsg"), "No se pudo subir el archivo: " + errSubida.message, "error"); }
   }
   const { data, error } = await db.from("tickets").insert({
-    asunto: f.asunto.trim(), descripcion: f.descripcion.trim(), tipo: f.tipo, prioridad: f.prioridad, asignado_a: f.asignado_a,
+    empresa: f.empresa, asunto: f.asunto.trim(), descripcion: f.descripcion.trim(), tipo: f.tipo, prioridad: f.prioridad, asignado_a: f.asignado_a,
     adjunto_path, adjunto_nombre,
   }).select().single();
   btn.disabled = false;
   if (error) return msg($("ticketMsg"), /desc/i.test(error.message) ? "Describe el problema con un poco más de detalle (mínimo 5 caracteres)."
     : /asunto/i.test(error.message) ? "El asunto debe tener mínimo 3 caracteres." : "Error: " + error.message, "error");
-  e.target.reset();
+  e.target.reset(); empresaSugerida();
   msg($("ticketMsg"), "");
   mostrarWhatsApp(data);
   cargarMisTickets();
@@ -325,15 +351,15 @@ $("formTicket").onsubmit = async (e) => {
 async function cargarMisTickets() {
   const { data, error } = await db.from("tickets").select("*").eq("usuario_id", perfil.id).order("creado_en", { ascending: false });
   if (error) return aviso(error.message);
-  $("tablaMisTickets").innerHTML = `<tr><th>No.</th><th>Fecha</th><th>Asunto</th><th>Tipo</th><th>Prioridad</th><th>Asignado</th><th>Estado</th><th>Adjunto</th><th>Solución</th></tr>` +
+  $("tablaMisTickets").innerHTML = `<tr><th>No.</th><th>Fecha</th><th>Empresa</th><th>Asunto</th><th>Tipo</th><th>Prioridad</th><th>Asignado</th><th>Estado</th><th>Adjunto</th><th>Solución</th></tr>` +
     (data.length ? data.map((t) => `<tr>
-      <td><b>#${t.id}</b></td><td>${fecha(t.creado_en)}</td><td>${esc(t.asunto)}</td><td>${esc(t.tipo)}</td>
+      <td><b>#${t.id}</b></td><td>${fecha(t.creado_en)}</td><td>${badgeEmp(t.empresa)}</td><td>${esc(t.asunto)}</td><td>${esc(t.tipo)}</td>
       <td>${badgeP(t.prioridad)}</td>
       <td>${esc(t.asignado_a)}${!t.resuelto_en && linkWhatsApp(t) ? `<br><a class="btn-wa mini" href="${linkWhatsApp(t)}" target="_blank" rel="noopener">${ICONO_WA} WhatsApp</a>` : ""}</td>
       <td>${badgeE(t.estado)}</td>
       <td>${linkAdjunto(t)}</td>
       <td>${t.solucion ? esc(t.solucion) + `<br><small>${fecha(t.resuelto_en)}</small>` : "—"}</td></tr>`).join("")
-      : `<tr><td colspan="9" class="vacio">Aún no has creado tickets</td></tr>`);
+      : `<tr><td colspan="10" class="vacio">Aún no has creado tickets</td></tr>`);
   etiquetar($("tablaMisTickets"));
 }
 $("tablaMisTickets").addEventListener("click", abrirAdjuntoClic);
@@ -415,6 +441,7 @@ function pintarTablaAdmin() {
     (!$("fTipo").value || t.tipo === $("fTipo").value) &&
     (!$("fTecnico").value || t.asignado_a === $("fTecnico").value) &&
     (!$("fSede").value || t.sede === $("fSede").value) &&
+    (!$("fEmpresa").value || (t.empresa || "La Campana") === $("fEmpresa").value) &&
     (!soloMios || t.asignado_a === miNombre)
   );
   // Pendientes primero, ordenados por prioridad y luego por fecha
@@ -422,12 +449,12 @@ function pintarTablaAdmin() {
   lista.sort((a, b) => cerrado(a) - cerrado(b) || ordenPrioridad[a.prioridad] - ordenPrioridad[b.prioridad] || new Date(b.creado_en) - new Date(a.creado_en));
 
   ticketsVisibles = lista.map((t) => t.id);
-  $("tablaAdmin").innerHTML = `<tr><th class="sel-col"><input type="checkbox" id="selTodos" title="Seleccionar todos" ${lista.length && lista.every((t) => seleccionados.has(t.id)) ? "checked" : ""} /></th><th>No.</th><th>Fecha / hora</th><th>Solicitante</th><th>Sede</th><th>Asunto</th><th>Tipo</th><th>Prioridad</th><th>Asignado</th><th>Estado</th></tr>` +
+  $("tablaAdmin").innerHTML = `<tr><th class="sel-col"><input type="checkbox" id="selTodos" title="Seleccionar todos" ${lista.length && lista.every((t) => seleccionados.has(t.id)) ? "checked" : ""} /></th><th>No.</th><th>Fecha / hora</th><th>Empresa</th><th>Solicitante</th><th>Sede</th><th>Asunto</th><th>Tipo</th><th>Prioridad</th><th>Asignado</th><th>Estado</th></tr>` +
     (lista.length ? lista.map((t) => `<tr class="click" data-id="${t.id}">
       <td class="sel-col"><input type="checkbox" data-sel="${t.id}" ${seleccionados.has(t.id) ? "checked" : ""} /></td>
-      <td><b>#${t.id}</b></td><td>${fecha(t.creado_en)}</td><td>${esc(t.solicitante)}</td><td>${esc(t.sede)}</td>
+      <td><b>#${t.id}</b></td><td>${fecha(t.creado_en)}</td><td>${badgeEmp(t.empresa)}</td><td>${esc(t.solicitante)}</td><td>${esc(t.sede)}</td>
       <td>${esc(t.asunto)}${t.adjunto_path ? " 📎" : ""}</td><td>${esc(t.tipo)}</td><td>${badgeP(t.prioridad)}</td><td>${esc(t.asignado_a)}</td><td>${badgeE(t.estado)}</td></tr>`).join("")
-      : `<tr><td colspan="10" class="vacio">No hay tickets con esos filtros</td></tr>`);
+      : `<tr><td colspan="11" class="vacio">No hay tickets con esos filtros</td></tr>`);
   etiquetar($("tablaAdmin"));
   actualizarBotonBorrar();
 }
@@ -455,7 +482,7 @@ async function eliminarTickets(ids) {
   await cargarTicketsAdmin();
   return true;
 }
-["fBuscar", "fEstado", "fPrioridad", "fTipo", "fTecnico", "fSede"].forEach((id) => $(id).addEventListener("input", pintarTablaAdmin));
+["fBuscar", "fEstado", "fPrioridad", "fTipo", "fTecnico", "fSede", "fEmpresa"].forEach((id) => $(id).addEventListener("input", pintarTablaAdmin));
 $("btnSoloMios").onclick = (e) => { soloMios = !soloMios; e.target.classList.toggle("on", soloMios); pintarTablaAdmin(); };
 $("tablaAdmin").onclick = (e) => {
   if (e.target.id === "selTodos") {
@@ -477,6 +504,7 @@ function abrirTicket(id) {
     <div class="detalle">
       <div><span>Solicitante</span>${esc(t.solicitante)}</div>
       <div><span>Correo</span>${esc(t.email)}</div>
+      <div><span>Empresa</span>${esc(t.empresa || "La Campana")}</div>
       <div><span>Sede</span>${esc(t.sede)}</div>
       <div><span>Creado</span>${fecha(t.creado_en)}</div>
       <div><span>Última actualización</span>${fecha(t.actualizado_en)}</div>
@@ -490,6 +518,7 @@ function abrirTicket(id) {
         <label>Prioridad${sel("prioridad", PRIORIDADES, t.prioridad)}</label>
       </div>
       <div class="row">
+        <label>Empresa${sel("empresa", EMPRESAS, t.empresa || "La Campana")}</label>
         <label>Tipo${sel("tipo", TIPOS, t.tipo)}</label>
         <label>Asignado a${sel("asignado_a", TECNICOS, t.asignado_a)}</label>
       </div>
@@ -561,6 +590,7 @@ function generarInforme() {
 
   const resueltosPorTecnico = contar(resueltos, "asignado_a", TECNICOS);
   $("graficos").innerHTML =
+    grafico("Por empresa", contar(lista.map((t) => ({ ...t, empresa: t.empresa || "La Campana" })), "empresa", EMPRESAS), total) +
     grafico("Por estado", contar(lista, "estado", ESTADOS), total) +
     grafico("Por prioridad", contar(lista, "prioridad", PRIORIDADES), total) +
     grafico("Por tipo de caso", contar(lista, "tipo"), total) +
@@ -571,8 +601,8 @@ function generarInforme() {
 $("btnInforme").onclick = generarInforme;
 
 $("btnCSV").onclick = () => {
-  const cols = ["id", "creado_en", "solicitante", "email", "sede", "asunto", "descripcion", "tipo", "prioridad", "asignado_a", "estado", "solucion", "resuelto_en"];
-  const titulos = ["No.", "Fecha creación", "Solicitante", "Correo", "Sede", "Asunto", "Descripción", "Tipo", "Prioridad", "Asignado a", "Estado", "Solución", "Fecha solución"];
+  const cols = ["id", "creado_en", "empresa", "solicitante", "email", "sede", "asunto", "descripcion", "tipo", "prioridad", "asignado_a", "estado", "solucion", "resuelto_en"];
+  const titulos = ["No.", "Fecha creación", "Empresa", "Solicitante", "Correo", "Sede", "Asunto", "Descripción", "Tipo", "Prioridad", "Asignado a", "Estado", "Solución", "Fecha solución"];
   const celda = (v) => `"${String(v ?? "").replace(/"/g, '""')}"`;
   const filas = ticketsDelPeriodo().map((t) => cols.map((c) => celda(c.endsWith("_en") ? fecha(t[c]) : t[c])).join(";"));
   const csv = "﻿" + [titulos.map(celda).join(";"), ...filas].join("\r\n");
@@ -599,7 +629,7 @@ async function abrirReportes() {
   const f = $("formReporte");
   if (!f.usuario.value) f.usuario.value = perfil.nombre;
   if (!f.sede.value && SEDES.includes(perfil.sede)) f.sede.value = perfil.sede;
-  $("repTituloLista").textContent = perfil.rol === "oea" || perfil.rol === "admin" ? "Reportes OEA registrados" : "Mis reportes OEA";
+  $("repTituloLista").textContent = perfil.rol === "admin" || perfil.rol === "oea" ? "Reportes OEA registrados" : "Mis reportes OEA";
   // Sugerencias de usuarios registrados
   const { data: us } = await db.from("perfiles").select("nombre, email").order("nombre");
   $("listaUsuarios").innerHTML = (us || []).map((u) => `<option value="${esc(u.nombre)}">${esc(u.email)}</option>`).join("");

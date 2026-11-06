@@ -243,3 +243,10 @@ input:focus, select:focus, textarea:focus { outline: 2px solid var(--rojo); bord
 .volver-portal:hover { background: var(--rojo); color: #fff; transform: translateY(-1px); }
 #vistaAuth { position: relative; }
 @media (max-width: 700px) { .volver-portal { top: 12px; right: 12px; padding: 7px 12px; font-size: 13px; } #vistaAuth.hero { padding-top: 64px; } }
+
+/* ================= UNA SOLA MESA: dos logos y empresa ================= */
+.logo-sep { width: 2px; height: 46px; background: rgba(255,255,255,.6); border-radius: 2px; margin: 0 6px; }
+.logo-img-fc { height: 54px; }
+.emp-lc { background: #fde8e7; color: #b81a13; }
+.emp-fc { background: #ececec; color: #333; }
+@media (max-width: 700px) { .logo-img-fc { height: 36px; } .logo-sep { height: 32px; } }
