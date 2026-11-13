@@ -1,7 +1,11 @@
 // =====================================================================
 //  MESA DE AYUDA LA CAMPANA - Lógica principal (JavaScript puro)
 // =====================================================================
-const db = supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+// lock: sin el "candado" entre pestañas de Supabase. En algunos navegadores (varias pestañas abiertas,
+// Brave/Edge estricto, extensiones) ese candado se quedaba esperando y el login no avanzaba.
+const db = supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY, { auth: { lock: async (_nombre, _espera, fn) => await fn() } });
+// Si una operación tarda demasiado, no dejar la pantalla congelada
+const conLimite = (promesa, ms = 15000) => Promise.race([promesa, new Promise((_, no) => setTimeout(() => no(new Error("La conexión está tardando demasiado. Revisa tu internet e intenta de nuevo.")), ms))]);
 const $ = (id) => document.getElementById(id);
 
 let perfil = null;        // datos del usuario logueado
@@ -95,9 +99,19 @@ async function cargarSesion(sesion) {
     ["formReporte", "formTicket"].forEach((id) => $(id).reset());
     $("waBox").classList.add("hidden"); $("tablaMisTickets").innerHTML = ""; $("tablaReportes").innerHTML = "";
     perfil = null; $("userBox").classList.add("hidden"); $("menu").innerHTML = ""; mostrar("vistaAuth"); return; }
-  const { data, error } = await db.from("perfiles").select("*").eq("id", sesion.user.id).single();
-  if (error) { aviso("No se encontró tu perfil: " + error.message); return; }
+  let data, error;
+  try { ({ data, error } = await conLimite(db.from("perfiles").select("*").eq("id", sesion.user.id).single())); }
+  catch (err) { error = err; }
+  if (error || !data) {
+    usuarioActual = null;   // para que el siguiente intento de ingreso sí se procese
+    mostrar("vistaAuth");
+    msg($("authMsg"), /no rows|0 rows|multiple/i.test(error?.message || "")
+      ? "Tu usuario existe pero no tiene perfil. Pide a Sistemas que lo revise."
+      : "No se pudo cargar tu cuenta: " + (error?.message || "intenta de nuevo"), "error");
+    return false;
+  }
   perfil = data;
+  msg($("authMsg"), "");
   empresaSugerida();
   $("userName").textContent = perfil.nombre;
   $("userSede").textContent = perfil.sede + (perfil.rol === "admin" ? " · Administrador" : perfil.rol === "oea" ? " · OEA" : "");
@@ -207,11 +221,17 @@ $("formLogin").onsubmit = async (e) => {
   const cuentas = [correo, ...registradas.filter((c) => c !== correo)];   // primero el correo tal cual
   let sinConfirmar = false;
   for (const cuenta of cuentas) {
-    const { error } = await db.auth.signInWithPassword({ email: cuenta, password: clave });
-    if (!error) { msg($("authMsg"), ""); btn.disabled = false; return; }
+    let data, error;
+    try { ({ data, error } = await conLimite(db.auth.signInWithPassword({ email: cuenta, password: clave }))); }
+    catch (err) { error = err; }
+    if (!error && data?.session) {
+      btn.disabled = false;
+      if (usuarioActual !== data.session.user.id || !perfil) { usuarioActual = data.session.user.id; await cargarSesion(data.session); }
+      return;
+    }
     ultimoError = error;
-    if (/not confirmed/i.test(error.message)) { sinConfirmar = true; continue; }   // cuenta sin confirmar: probar las demás
-    if (!/invalid login credentials/i.test(error.message)) break;               // límite de intentos, red...: no seguir
+    if (/not confirmed/i.test(error?.message || "")) { sinConfirmar = true; continue; }   // cuenta sin confirmar: probar las demás
+    if (!/invalid login credentials/i.test(error?.message || "")) break;         // límite de intentos, red...: no seguir
   }
   btn.disabled = false;
   const m = ultimoError?.message || "";
