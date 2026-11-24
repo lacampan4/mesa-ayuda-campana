@@ -111,7 +111,7 @@ db.auth.onAuthStateChange((evento, sesion) => {
   setTimeout(async () => {
     await cargarSesion(sesion);
     // Llegó desde el enlace "olvidé mi contraseña" del correo
-    if (evento === "PASSWORD_RECOVERY") ventanaClave("Crea tu nueva contraseña", async (clave) => {
+    if (evento === "PASSWORD_RECOVERY") ventanaClave(`Nueva contraseña para ${perfil?.nombre || "tu cuenta"}`, async (clave) => {
       const { error } = await db.auth.updateUser({ password: clave });
       if (error) throw error;
       aviso("Contraseña actualizada");
@@ -233,7 +233,13 @@ $("lnkVolver").onclick = () => { $("formOlvido").classList.add("hidden"); $("for
 $("formOlvido").onsubmit = async (e) => {
   e.preventDefault();
   const btn = e.target.querySelector("button"); btn.disabled = true;
-  const email = new FormData(e.target).get("email");
+  const email = normalizarCorreo(new FormData(e.target).get("email"));
+  // Correo compartido: el enlace solo puede cambiar la cuenta principal (la de la 1ª persona),
+  // así que otra persona del correo le cambiaría la contraseña a ella. Lo hace Sistemas.
+  if (((await cuentasRegistradas(email)) || []).length > 1) {
+    btn.disabled = false;
+    return msg($("authMsg"), "Este correo lo usan varias personas. Para no cambiarle la contraseña a otra, pide a Sistemas que te asigne una nueva.", "error");
+  }
   const { error } = await db.auth.resetPasswordForEmail(email, { redirectTo: location.origin + location.pathname });
   btn.disabled = false;
   if (error) return msg($("authMsg"), error.message.includes("rate limit")
