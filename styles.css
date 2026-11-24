@@ -91,6 +91,11 @@ input:focus, select:focus, textarea:focus { outline: 2px solid var(--rojo); bord
 
 /* ================= TABLAS ================= */
 .table-wrap { overflow-x: auto; }
+/* Tabla larga: scroll propio para que la barra horizontal se vea sin bajar hasta el final */
+@media (min-width: 701px) {
+  .tabla-scroll { max-height: calc(100vh - 160px); overflow: auto; }
+  .tabla-scroll .tabla th { position: sticky; top: 0; z-index: 1; }
+}
 .tabla { width: 100%; border-collapse: collapse; font-size: 14px; }
 .tabla th { background: var(--negro); color: #fff; text-align: left; padding: 10px; white-space: nowrap; }
 .tabla td { padding: 10px; border-bottom: 1px solid var(--borde); vertical-align: top; }
