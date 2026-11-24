@@ -6,7 +6,7 @@
   <title>Mesa de Ayuda | Soporte de Sistemas</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="styles.css?v=20261113" />
+  <link rel="stylesheet" href="styles.css?v=20261124" />
 </head>
 <body>
 
@@ -78,7 +78,8 @@
           <label>Asunto<input name="asunto" minlength="3" maxlength="120" required title="Mínimo 3 caracteres" placeholder="Ej: No enciende el computador" /></label>
           <div class="row">
             <label>Tipo de caso<select name="tipo" id="selTipo" required></select></label>
-            <label>Prioridad<select name="prioridad" id="selPrioridad" required></select></label>
+            <label>Prioridad<select name="prioridad" id="selPrioridad" required></select>
+              <small class="ayuda" id="ayudaSLA">Crítica: 1 día · Alta: 2 días · Media: 3 días · Baja: 4 días</small></label>
           </div>
           <label>Asignar a<select name="asignado_a" id="selTecnico" required></select></label>
           <label>Descripción<textarea name="descripcion" rows="5" minlength="5" maxlength="5000" required title="Mínimo 5 caracteres" placeholder="Describe el problema con detalle (mínimo 5 caracteres)"></textarea></label>
@@ -112,7 +113,17 @@
         <select id="fTecnico"><option value="">Todos los técnicos</option></select>
         <select id="fEmpresa"></select>
         <select id="fSede"><option value="">Todas las sedes</option></select>
+        <select id="fSLA">
+          <option value="">Tiempo de respuesta: todos</option>
+          <option value="vencido">Vencidos</option>
+          <option value="por-vencer">Vencen en menos de 24 h</option>
+          <option value="a-tiempo,por-vencer">Pendientes dentro del tiempo</option>
+          <option value="cumplido">Resueltos a tiempo</option>
+          <option value="incumplido">Resueltos fuera de tiempo</option>
+        </select>
         <button class="btn btn-gray" id="btnSoloMios">Solo los míos</button>
+        <button class="btn btn-red" id="btnActualizarTickets">↻ Actualizar</button>
+        <small class="ayuda" id="ultimaActualizacion" style="align-self:center"></small>
         <button class="btn btn-peligro hidden" id="btnBorrarSel">Eliminar seleccionados</button>
       </div>
       <div class="table-wrap"><table class="tabla" id="tablaAdmin"></table></div>
@@ -223,7 +234,7 @@
   <div class="toast hidden" id="toast"></div>
 
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
-  <script src="config.js?v=20261113"></script>
-  <script src="app.js?v=20261113"></script>
+  <script src="config.js?v=20261124"></script>
+  <script src="app.js?v=20261124"></script>
 </body>
 </html>

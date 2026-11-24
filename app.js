@@ -19,6 +19,45 @@ const cls = (t) => String(t).replace(/\s+/g, "-");
 const badgeP = (p) => `<span class="badge p-${cls(p)}">${esc(p)}</span>`;
 const badgeEmp = (e) => `<span class="badge emp-${(e || "La Campana") === "Formacero" ? "fc" : "lc"}">${esc(e || "La Campana")}</span>`;
 const badgeE = (e) => `<span class="badge e-${cls(e)}">${esc(e)}</span>`;
+
+// ----- Tiempo de respuesta (ANS) según la prioridad -----
+// Se puede cambiar aquí o definiendo SLA_DIAS / SLA_HABILES en config.js
+const DIAS_RESPUESTA = typeof SLA_DIAS !== "undefined" ? SLA_DIAS : { "Crítica": 1, "Alta": 2, "Media": 3, "Baja": 4 };
+const SOLO_HABILES = typeof SLA_HABILES !== "undefined" ? SLA_HABILES : true; // true = no cuenta sábados ni domingos
+const diasTexto = (n) => `${n} día${n === 1 ? "" : "s"}${SOLO_HABILES ? (n === 1 ? " hábil" : " hábiles") : ""}`;
+function venceTicket(t) {
+  const n = DIAS_RESPUESTA[t.prioridad];
+  if (!n || !t.creado_en) return null;
+  const d = new Date(t.creado_en);
+  let faltan = n;
+  while (faltan > 0) {
+    d.setDate(d.getDate() + 1);
+    if (!SOLO_HABILES || (d.getDay() !== 0 && d.getDay() !== 6)) faltan--;
+  }
+  return d;
+}
+const cerradoT = (t) => ["Resuelto", "Cerrado"].includes(t.estado);
+function duracion(ms) {
+  const h = Math.abs(ms) / 36e5;
+  if (h < 1) return `${Math.max(1, Math.round(h * 60))} min`;
+  if (h < 24) return `${Math.round(h)} h`;
+  const d = Math.floor(h / 24), r = Math.round(h % 24);
+  return r ? `${d} d ${r} h` : `${d} d`;
+}
+// clave: a-tiempo | por-vencer | vencido | cumplido | incumplido | sin
+function estadoSLA(t) {
+  const vence = venceTicket(t);
+  if (!vence) return { clave: "sin", texto: "—", vence };
+  if (cerradoT(t)) {
+    const fin = new Date(t.resuelto_en || t.actualizado_en || Date.now());
+    return fin <= vence ? { clave: "cumplido", texto: "✔ A tiempo", vence } : { clave: "incumplido", texto: `✖ Tarde (${duracion(fin - vence)})`, vence };
+  }
+  const resta = vence - Date.now();
+  if (resta < 0) return { clave: "vencido", texto: `Vencido hace ${duracion(resta)}`, vence };
+  if (resta < 24 * 36e5) return { clave: "por-vencer", texto: `Vence en ${duracion(resta)}`, vence };
+  return { clave: "a-tiempo", texto: `Vence en ${duracion(resta)}`, vence };
+}
+const badgeSLA = (t) => { const s = estadoSLA(t); return s.clave === "sin" ? "—" : `<span class="badge sla-${s.clave}" title="Fecha límite: ${fecha(s.vence)}">${esc(s.texto)}</span>`; };
 const opciones = (sel, lista, primero) => { sel.innerHTML = (primero ? `<option value="">${primero}</option>` : "") + lista.map((x) => `<option>${esc(x)}</option>`).join(""); };
 function aviso(texto) { const t = $("toast"); t.textContent = texto; t.classList.remove("hidden"); clearTimeout(t._t); t._t = setTimeout(() => t.classList.add("hidden"), 3500); }
 function msg(el, texto, tipo) { el.textContent = texto; el.className = "msg " + (tipo || ""); }
@@ -46,6 +85,14 @@ $("selEmpresaReg").onchange = () => {
 };
 opciones($("selTipo"), TIPOS, "Selecciona");
 opciones($("selPrioridad"), PRIORIDADES, "Selecciona");
+function ayudaSLA() {
+  const p = $("selPrioridad").value;
+  $("ayudaSLA").textContent = p && DIAS_RESPUESTA[p]
+    ? `Tiempo máximo de respuesta: ${diasTexto(DIAS_RESPUESTA[p])}`
+    : "Tiempo de respuesta: " + ["Crítica", "Alta", "Media", "Baja"].filter((x) => DIAS_RESPUESTA[x]).map((x) => `${x} ${DIAS_RESPUESTA[x]} d`).join(" · ") + (SOLO_HABILES ? " (días hábiles)" : "");
+}
+$("selPrioridad").addEventListener("change", ayudaSLA);
+ayudaSLA();
 opciones($("selTecnico"), TECNICOS, "Selecciona a quién va dirigido");
 opciones($("fEstado"), ESTADOS, "Todos los estados");
 opciones($("fPrioridad"), PRIORIDADES, "Todas las prioridades");
@@ -362,7 +409,7 @@ $("formTicket").onsubmit = async (e) => {
   btn.disabled = false;
   if (error) return msg($("ticketMsg"), /desc/i.test(error.message) ? "Describe el problema con un poco más de detalle (mínimo 5 caracteres)."
     : /asunto/i.test(error.message) ? "El asunto debe tener mínimo 3 caracteres." : "Error: " + error.message, "error");
-  e.target.reset(); empresaSugerida();
+  e.target.reset(); empresaSugerida(); ayudaSLA();
   msg($("ticketMsg"), "");
   mostrarWhatsApp(data);
   cargarMisTickets();
@@ -371,15 +418,16 @@ $("formTicket").onsubmit = async (e) => {
 async function cargarMisTickets() {
   const { data, error } = await db.from("tickets").select("*").eq("usuario_id", perfil.id).order("creado_en", { ascending: false });
   if (error) return aviso(error.message);
-  $("tablaMisTickets").innerHTML = `<tr><th>No.</th><th>Fecha</th><th>Empresa</th><th>Asunto</th><th>Tipo</th><th>Prioridad</th><th>Asignado</th><th>Estado</th><th>Adjunto</th><th>Solución</th></tr>` +
+  $("tablaMisTickets").innerHTML = `<tr><th>No.</th><th>Fecha</th><th>Empresa</th><th>Asunto</th><th>Tipo</th><th>Prioridad</th><th>Respuesta máxima</th><th>Asignado</th><th>Estado</th><th>Adjunto</th><th>Solución</th></tr>` +
     (data.length ? data.map((t) => `<tr>
       <td><b>#${t.id}</b></td><td>${fecha(t.creado_en)}</td><td>${badgeEmp(t.empresa)}</td><td>${esc(t.asunto)}</td><td>${esc(t.tipo)}</td>
       <td>${badgeP(t.prioridad)}</td>
+      <td>${fecha(venceTicket(t))}<br>${badgeSLA(t)}</td>
       <td>${esc(t.asignado_a)}${!t.resuelto_en && linkWhatsApp(t) ? `<br><a class="btn-wa mini" href="${linkWhatsApp(t)}" target="_blank" rel="noopener">${ICONO_WA} WhatsApp</a>` : ""}</td>
       <td>${badgeE(t.estado)}</td>
       <td>${linkAdjunto(t)}</td>
       <td>${t.solucion ? esc(t.solucion) + `<br><small>${fecha(t.resuelto_en)}</small>` : "—"}</td></tr>`).join("")
-      : `<tr><td colspan="10" class="vacio">Aún no has creado tickets</td></tr>`);
+      : `<tr><td colspan="11" class="vacio">Aún no has creado tickets</td></tr>`);
   etiquetar($("tablaMisTickets"));
 }
 $("tablaMisTickets").addEventListener("click", abrirAdjuntoClic);
@@ -444,11 +492,25 @@ $("tablaUsuarios").onclick = (e) => {
   });
 };
 
+// Trae TODOS los tickets por bloques de 1000 (Supabase entrega máximo 1000 por consulta)
 async function cargarTicketsAdmin() {
-  const { data, error } = await db.from("tickets").select("*").order("creado_en", { ascending: false });
-  if (error) return aviso(error.message);
-  tickets = data; pintarTablaAdmin();
+  const todos = [];
+  for (let desde = 0; ; desde += 1000) {
+    const { data, error } = await db.from("tickets").select("*").order("creado_en", { ascending: false }).range(desde, desde + 999);
+    if (error) return aviso(error.message);
+    todos.push(...data);
+    if (data.length < 1000) break;
+  }
+  tickets = todos; pintarTablaAdmin();
+  $("ultimaActualizacion").textContent = "Actualizado " + new Date().toLocaleTimeString("es-CO", { timeZone: "America/Bogota", timeStyle: "short" });
 }
+
+// La lista se mantiene al día aunque el aviso en tiempo real se corte
+// (pestaña abierta mucho tiempo, PC suspendido, internet que se cae):
+//  - cada 60 segundos, y
+//  - cada vez que vuelves a la pestaña.
+setInterval(() => { if (perfil?.rol === "admin" && !document.hidden) cargarTicketsAdmin(); }, 60000);
+document.addEventListener("visibilitychange", () => { if (!document.hidden && perfil?.rol === "admin") cargarTicketsAdmin(); });
 
 const ordenPrioridad = { "Crítica": 0, "Alta": 1, "Media": 2, "Baja": 3 };
 function pintarTablaAdmin() {
@@ -462,19 +524,23 @@ function pintarTablaAdmin() {
     (!$("fTecnico").value || t.asignado_a === $("fTecnico").value) &&
     (!$("fSede").value || t.sede === $("fSede").value) &&
     (!$("fEmpresa").value || (t.empresa || "La Campana") === $("fEmpresa").value) &&
+    (!$("fSLA").value || $("fSLA").value.split(",").includes(estadoSLA(t).clave)) &&
     (!soloMios || t.asignado_a === miNombre)
   );
-  // Pendientes primero, ordenados por prioridad y luego por fecha
-  const cerrado = (t) => ["Resuelto", "Cerrado"].includes(t.estado) ? 1 : 0;
-  lista.sort((a, b) => cerrado(a) - cerrado(b) || ordenPrioridad[a.prioridad] - ordenPrioridad[b.prioridad] || new Date(b.creado_en) - new Date(a.creado_en));
+  // Pendientes primero, ordenados por fecha límite (el que vence antes, arriba);
+  // los resueltos/cerrados al final, del más reciente al más antiguo
+  const cerrado = (t) => cerradoT(t) ? 1 : 0;
+  lista.sort((a, b) => cerrado(a) - cerrado(b) ||
+    (cerrado(a) ? new Date(b.creado_en) - new Date(a.creado_en)
+      : (venceTicket(a) || 0) - (venceTicket(b) || 0) || ordenPrioridad[a.prioridad] - ordenPrioridad[b.prioridad]));
 
   ticketsVisibles = lista.map((t) => t.id);
-  $("tablaAdmin").innerHTML = `<tr><th class="sel-col"><input type="checkbox" id="selTodos" title="Seleccionar todos" ${lista.length && lista.every((t) => seleccionados.has(t.id)) ? "checked" : ""} /></th><th>No.</th><th>Fecha / hora</th><th>Empresa</th><th>Solicitante</th><th>Sede</th><th>Asunto</th><th>Tipo</th><th>Prioridad</th><th>Asignado</th><th>Estado</th></tr>` +
+  $("tablaAdmin").innerHTML = `<tr><th class="sel-col"><input type="checkbox" id="selTodos" title="Seleccionar todos" ${lista.length && lista.every((t) => seleccionados.has(t.id)) ? "checked" : ""} /></th><th>No.</th><th>Fecha / hora</th><th>Empresa</th><th>Solicitante</th><th>Sede</th><th>Asunto</th><th>Tipo</th><th>Prioridad</th><th>Tiempo de respuesta</th><th>Asignado</th><th>Estado</th></tr>` +
     (lista.length ? lista.map((t) => `<tr class="click" data-id="${t.id}">
       <td class="sel-col"><input type="checkbox" data-sel="${t.id}" ${seleccionados.has(t.id) ? "checked" : ""} /></td>
       <td><b>#${t.id}</b></td><td>${fecha(t.creado_en)}</td><td>${badgeEmp(t.empresa)}</td><td>${esc(t.solicitante)}</td><td>${esc(t.sede)}</td>
-      <td>${esc(t.asunto)}${t.adjunto_path ? " 📎" : ""}</td><td>${esc(t.tipo)}</td><td>${badgeP(t.prioridad)}</td><td>${esc(t.asignado_a)}</td><td>${badgeE(t.estado)}</td></tr>`).join("")
-      : `<tr><td colspan="11" class="vacio">No hay tickets con esos filtros</td></tr>`);
+      <td>${esc(t.asunto)}${t.adjunto_path ? " 📎" : ""}</td><td>${esc(t.tipo)}</td><td>${badgeP(t.prioridad)}</td><td>${badgeSLA(t)}</td><td>${esc(t.asignado_a)}</td><td>${badgeE(t.estado)}</td></tr>`).join("")
+      : `<tr><td colspan="12" class="vacio">No hay tickets con esos filtros</td></tr>`);
   etiquetar($("tablaAdmin"));
   actualizarBotonBorrar();
 }
@@ -502,7 +568,8 @@ async function eliminarTickets(ids) {
   await cargarTicketsAdmin();
   return true;
 }
-["fBuscar", "fEstado", "fPrioridad", "fTipo", "fTecnico", "fSede", "fEmpresa"].forEach((id) => $(id).addEventListener("input", pintarTablaAdmin));
+["fBuscar", "fEstado", "fPrioridad", "fTipo", "fTecnico", "fSede", "fEmpresa", "fSLA"].forEach((id) => $(id).addEventListener("input", pintarTablaAdmin));
+$("btnActualizarTickets").onclick = async (e) => { e.target.disabled = true; await cargarTicketsAdmin(); e.target.disabled = false; aviso("Lista de tickets actualizada"); };
 $("btnSoloMios").onclick = (e) => { soloMios = !soloMios; e.target.classList.toggle("on", soloMios); pintarTablaAdmin(); };
 $("tablaAdmin").onclick = (e) => {
   if (e.target.id === "selTodos") {
@@ -529,6 +596,8 @@ function abrirTicket(id) {
       <div><span>Creado</span>${fecha(t.creado_en)}</div>
       <div><span>Última actualización</span>${fecha(t.actualizado_en)}</div>
       <div><span>Resuelto</span>${fecha(t.resuelto_en)}</div>
+      <div><span>Fecha límite (${diasTexto(DIAS_RESPUESTA[t.prioridad] || 0)})</span>${fecha(venceTicket(t))}</div>
+      <div><span>Tiempo de respuesta</span>${badgeSLA(t)}</div>
     </div>
     <div class="descripcion">${esc(t.descripcion)}</div>
     ${t.adjunto_path ? `<p>Adjunto: ${linkAdjunto(t)} <small>(${esc(t.adjunto_nombre || "")})</small></p>` : ""}
@@ -569,7 +638,13 @@ function escucharTiempoReal() {
     .on("postgres_changes", { event: "*", schema: "public", table: "tickets" }, (p) => {
       if (p.eventType === "INSERT") aviso(`Nuevo ticket #${p.new.id} (${p.new.prioridad}) de ${p.new.solicitante}`);
       cargarTicketsAdmin();
-    }).subscribe();
+    }).subscribe((estado) => {
+      // si la conexión en tiempo real se cae, volver a conectarla
+      if (estado === "CHANNEL_ERROR" || estado === "TIMED_OUT" || estado === "CLOSED") {
+        try { db.removeChannel(canal); } catch (_) {}
+        canal = null; setTimeout(() => { if (perfil?.rol === "admin") escucharTiempoReal(); }, 5000);
+      }
+    });
 }
 
 // ---------------- INFORMES ----------------
@@ -600,13 +675,19 @@ function generarInforme() {
   const pendientes = total - resueltos.length;
   const criticos = lista.filter((t) => t.prioridad === "Crítica" && !t.resuelto_en).length;
   const horas = resueltos.length ? resueltos.reduce((s, t) => s + (new Date(t.resuelto_en) - new Date(t.creado_en)), 0) / resueltos.length / 36e5 : 0;
+  const slaCerrados = lista.filter(cerradoT).map(estadoSLA).filter((s) => s.clave !== "sin");
+  const aTiempo = slaCerrados.filter((s) => s.clave === "cumplido").length;
+  const vencidos = lista.filter((t) => estadoSLA(t).clave === "vencido").length;
+  const cumplimiento = slaCerrados.length ? Math.round((aTiempo / slaCerrados.length) * 100) + "%" : "—";
 
   $("kpis").innerHTML = `
     <div class="kpi"><b>${total}</b><span>Tickets en el periodo</span></div>
     <div class="kpi"><b>${pendientes}</b><span>Pendientes</span></div>
     <div class="kpi"><b>${resueltos.length}</b><span>Resueltos / cerrados</span></div>
     <div class="kpi"><b>${criticos}</b><span>Críticos sin resolver</span></div>
-    <div class="kpi"><b>${horas.toFixed(1)} h</b><span>Tiempo promedio de solución</span></div>`;
+    <div class="kpi"><b>${horas.toFixed(1)} h</b><span>Tiempo promedio de solución</span></div>
+    <div class="kpi"><b>${cumplimiento}</b><span>Resueltos dentro del tiempo de respuesta</span></div>
+    <div class="kpi"><b>${vencidos}</b><span>Vencidos sin resolver</span></div>`;
 
   const resueltosPorTecnico = contar(resueltos, "asignado_a", TECNICOS);
   $("graficos").innerHTML =
@@ -616,15 +697,22 @@ function generarInforme() {
     grafico("Por tipo de caso", contar(lista, "tipo"), total) +
     grafico("Asignados por técnico", contar(lista, "asignado_a", TECNICOS), total) +
     grafico("Resueltos por técnico", resueltosPorTecnico, resueltos.length) +
+    grafico("Tiempo de respuesta (resueltos)", contar(lista.filter(cerradoT).map((t) => ({ c: estadoSLA(t).clave === "cumplido" ? "A tiempo" : "Fuera de tiempo" })), "c", ["A tiempo", "Fuera de tiempo"]), slaCerrados.length) +
+    grafico("Resueltos a tiempo por técnico", contar(lista.filter((t) => cerradoT(t) && estadoSLA(t).clave === "cumplido"), "asignado_a", TECNICOS), aTiempo) +
+    grafico("Vencidos sin resolver por técnico", contar(lista.filter((t) => estadoSLA(t).clave === "vencido"), "asignado_a", TECNICOS), vencidos) +
     grafico("Por sede", contar(lista, "sede"), total);
 }
 $("btnInforme").onclick = generarInforme;
 
 $("btnCSV").onclick = () => {
-  const cols = ["id", "creado_en", "empresa", "solicitante", "email", "sede", "asunto", "descripcion", "tipo", "prioridad", "asignado_a", "estado", "solucion", "resuelto_en"];
-  const titulos = ["No.", "Fecha creación", "Empresa", "Solicitante", "Correo", "Sede", "Asunto", "Descripción", "Tipo", "Prioridad", "Asignado a", "Estado", "Solución", "Fecha solución"];
+  const cols = ["id", "creado_en", "empresa", "solicitante", "email", "sede", "asunto", "descripcion", "tipo", "prioridad", "asignado_a", "estado", "solucion", "resuelto_en", "vence_en", "sla"];
+  const titulos = ["No.", "Fecha creación", "Empresa", "Solicitante", "Correo", "Sede", "Asunto", "Descripción", "Tipo", "Prioridad", "Asignado a", "Estado", "Solución", "Fecha solución", "Fecha límite", "Tiempo de respuesta"];
   const celda = (v) => `"${String(v ?? "").replace(/"/g, '""')}"`;
-  const filas = ticketsDelPeriodo().map((t) => cols.map((c) => celda(c.endsWith("_en") ? fecha(t[c]) : t[c])).join(";"));
+  const filas = ticketsDelPeriodo().map((t) => {
+    const s = estadoSLA(t);
+    const x = { ...t, vence_en: s.vence, sla: s.texto.replace(/[✔✖] /, "") };
+    return cols.map((c) => celda(c.endsWith("_en") ? fecha(x[c]) : x[c])).join(";");
+  });
   const csv = "﻿" + [titulos.map(celda).join(";"), ...filas].join("\r\n");
   const a = document.createElement("a");
   a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
