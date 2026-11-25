@@ -253,3 +253,19 @@ input:focus, select:focus, textarea:focus { outline: 2px solid var(--rojo); bord
 .emp-lc { background: #fde8e7; color: #b81a13; }
 .emp-fc { background: #ececec; color: #333; }
 @media (max-width: 700px) { .logo-img-fc { height: 36px; } .logo-sep { height: 32px; } }
+
+/* ================= DISPONIBILIDAD DE TÉCNICOS ================= */
+.mi-estado, .disp-chip { display: inline-flex; align-items: center; gap: 7px; border: 0; border-radius: 20px; padding: 7px 13px;
+  font: 600 13px Poppins, sans-serif; cursor: pointer; white-space: nowrap; }
+.mi-estado i, .disp-chip i { width: 9px; height: 9px; border-radius: 50%; display: inline-block; }
+.mi-estado { background: #fff; color: #222; }
+.mi-estado.disponible i, .disp-chip.disponible i { background: #1fa64a; }
+.mi-estado.ausente i, .disp-chip.ausente i { background: #9a9a9a; }
+.mi-estado.ausente { background: #3a3a3a; color: #fff; }
+.disp-panel { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 14px; font-size: 14px; }
+.disp-panel:empty { display: none; }
+.disp-chip.disponible { background: #e6f6ec; color: #1d7a3f; }
+.disp-chip.ausente { background: #eee; color: #555; text-decoration: none; }
+.disp-chip:hover { filter: brightness(.95); }
+.badge.disp-no { background: #eee; color: #555; }
+@media (max-width: 700px) { .mi-estado { padding: 6px 10px; font-size: 12px; } }

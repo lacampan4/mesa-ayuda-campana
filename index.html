@@ -6,7 +6,7 @@
   <title>Mesa de Ayuda | Soporte de Sistemas</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="styles.css?v=20261124" />
+  <link rel="stylesheet" href="styles.css?v=20261127" />
 </head>
 <body>
 
@@ -20,6 +20,7 @@
       </a>
       <nav class="menu" id="menu"></nav>
       <div class="user-box hidden" id="userBox">
+        <button class="mi-estado hidden" id="btnMiEstado" title="Cambiar mi disponibilidad"></button>
         <div class="user-info"><strong id="userName"></strong><span id="userSede"></span></div>
         <button class="btn btn-white" id="btnSalir">Salir</button>
       </div>
@@ -105,6 +106,7 @@
     </div>
 
     <div id="adminTickets" class="card">
+      <div class="disp-panel" id="panelDisp"></div>
       <div class="filtros">
         <input id="fBuscar" placeholder="Buscar asunto, solicitante, No..." />
         <select id="fEstado"><option value="">Todos los estados</option></select>
@@ -233,8 +235,26 @@
 
   <div class="toast hidden" id="toast"></div>
 
+  <!-- Para saber qué falló si la página no arranca en algún equipo -->
+  <script>window.ERRORES_CARGA = []; window.addEventListener("error", function (e) { window.ERRORES_CARGA.push(e.message || (e.target && e.target.src) || "error"); }, true);</script>
+  <!-- Librería de Supabase: si un antivirus, firewall o extensión bloquea un servidor, se prueba con otro -->
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
-  <script src="config.js?v=20261124"></script>
-  <script src="app.js?v=20261124"></script>
+  <script>window.supabase || document.write('<script src="https://unpkg.com/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"><\/script>');</script>
+  <script>window.supabase || document.write('<script src="supabase.min.js"><\/script>');</script>
+  <script src="config.js?v=20261127"></script>
+  <script src="app.js?v=20261127"></script>
+  <script>
+    // Si la aplicación no arrancó, avisar en pantalla en vez de que "Ingresar no haga nada"
+    if (!window.APP_OK) {
+      var motivo = !window.supabase
+        ? "Tu equipo o tu red está bloqueando una parte de la página (antivirus, firewall o una extensión del navegador). Prueba en otro navegador o con los datos del celular, y avisa a Sistemas."
+        : "Tu navegador no pudo abrir la página. Actualízalo (Chrome o Edge recientes) o prueba en otro navegador, y avisa a Sistemas.";
+      var detalle = (window.ERRORES_CARGA || []).slice(0, 3).join(" | ");
+      var caja = document.getElementById("authMsg");
+      if (caja) { caja.textContent = motivo + (detalle ? " (Detalle: " + detalle + ")" : ""); caja.className = "msg error"; }
+      var formas = document.getElementsByTagName("form");
+      for (var i = 0; i < formas.length; i++) formas[i].onsubmit = function (e) { e.preventDefault(); if (caja) caja.scrollIntoView(); return false; };
+    }
+  </script>
 </body>
 </html>

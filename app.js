@@ -94,6 +94,71 @@ function ayudaSLA() {
 $("selPrioridad").addEventListener("change", ayudaSLA);
 ayudaSLA();
 opciones($("selTecnico"), TECNICOS, "Selecciona a quién va dirigido");
+
+// ----- Disponibilidad de técnicos (Disponible / Ausente) -----
+// Tabla tecnicos_estado (13_disponibilidad_tecnicos.sql). Si aún no existe, todos aparecen disponibles.
+let disponibilidad = {};
+const estaAusente = (n) => disponibilidad[n]?.disponible === false;
+const miTecnico = () => perfil?.rol === "admin" ? TECNICOS.find((n) => (perfil.nombre || "").toLowerCase().includes(n.toLowerCase())) : null;
+async function cargarDisponibilidad() {
+  try {
+    const { data, error } = await conLimite(db.from("tecnicos_estado").select("*"));
+    if (error) return;
+    disponibilidad = Object.fromEntries((data || []).map((x) => [x.nombre, x]));
+  } catch (_) { return; }
+  pintarDisponibilidad();
+}
+function pintarDisponibilidad() {
+  // 1) Formulario de crear ticket: los ausentes aparecen pero no se pueden elegir
+  const sel = $("selTecnico"), actual = sel.value;
+  sel.innerHTML = `<option value="">Selecciona a quién va dirigido</option>` + TECNICOS.map((n) => estaAusente(n)
+    ? `<option value="${esc(n)}" disabled>${esc(n)} — Ausente</option>`
+    : `<option value="${esc(n)}">${esc(n)}</option>`).join("");
+  if (actual && estaAusente(actual)) msg($("ticketMsg"), `${actual} acaba de marcarse como ausente. Elige otro técnico.`, "error");
+  else sel.value = actual;
+  // 2) Botón "Mi estado" del técnico que inició sesión
+  const yo = miTecnico(), b = $("btnMiEstado");
+  b.classList.toggle("hidden", !yo);
+  if (yo) {
+    const aus = estaAusente(yo);
+    b.className = "mi-estado " + (aus ? "ausente" : "disponible");
+    b.innerHTML = `<i></i>${aus ? "Ausente" : "Disponible"}`;
+  }
+  // 3) Panel de administradores (encima de la lista de tickets)
+  if (perfil?.rol === "admin") {
+    $("panelDisp").innerHTML = `<b>Técnicos:</b>` + TECNICOS.map((n) => {
+      const d = disponibilidad[n], aus = estaAusente(n);
+      const info = d?.actualizado_por ? ` · cambiado por ${d.actualizado_por} ${fecha(d.actualizado_en)}` : "";
+      return `<button class="disp-chip ${aus ? "ausente" : "disponible"}" data-tecnico="${esc(n)}" title="Clic para cambiar${esc(info)}">
+        <i></i>${esc(n)}: ${aus ? "Ausente" : "Disponible"}</button>`;
+    }).join("");
+    if (tickets.length) pintarTablaAdmin();
+  }
+}
+async function cambiarDisponibilidad(nombre) {
+  const ponerAusente = !estaAusente(nombre), nota = null;
+  const { error } = await db.from("tecnicos_estado").upsert({ nombre, disponible: !ponerAusente, nota });
+  if (error) return aviso(/relation|schema cache|does not exist/i.test(error.message)
+    ? "Falta ejecutar 13_disponibilidad_tecnicos.sql en Supabase" : "Error: " + error.message);
+  aviso(`${nombre} ahora está ${ponerAusente ? "AUSENTE" : "DISPONIBLE"}`);
+  await cargarDisponibilidad();
+}
+$("btnMiEstado").onclick = () => { const yo = miTecnico(); if (yo) cambiarDisponibilidad(yo); };
+$("panelDisp").onclick = (e) => { const b = e.target.closest("[data-tecnico]"); if (b) cambiarDisponibilidad(b.dataset.tecnico); };
+let canalDisp = null;
+function escucharDisponibilidad() {
+  if (canalDisp) return;
+  canalDisp = db.channel("tecnicos-estado")
+    .on("postgres_changes", { event: "*", schema: "public", table: "tecnicos_estado" }, () => cargarDisponibilidad())
+    .subscribe((estado) => {
+      if (estado === "CHANNEL_ERROR" || estado === "TIMED_OUT" || estado === "CLOSED") {
+        try { db.removeChannel(canalDisp); } catch (_) {}
+        canalDisp = null; setTimeout(() => { if (perfil) escucharDisponibilidad(); }, 5000);
+      }
+    });
+}
+// Al volver a la pestaña, refrescar (por si el aviso en tiempo real se cortó)
+document.addEventListener("visibilitychange", () => { if (!document.hidden && perfil) cargarDisponibilidad(); });
 opciones($("fEstado"), ESTADOS, "Todos los estados");
 opciones($("fPrioridad"), PRIORIDADES, "Todas las prioridades");
 opciones($("fTipo"), TIPOS, "Todos los tipos");
@@ -111,7 +176,7 @@ db.auth.onAuthStateChange((evento, sesion) => {
   setTimeout(async () => {
     await cargarSesion(sesion);
     // Llegó desde el enlace "olvidé mi contraseña" del correo
-    if (evento === "PASSWORD_RECOVERY") ventanaClave(`Nueva contraseña para ${perfil?.nombre || "tu cuenta"}`, async (clave) => {
+    if (evento === "PASSWORD_RECOVERY") ventanaClave("Crea tu nueva contraseña", async (clave) => {
       const { error } = await db.auth.updateUser({ password: clave });
       if (error) throw error;
       aviso("Contraseña actualizada");
@@ -163,6 +228,7 @@ async function cargarSesion(sesion) {
   $("userName").textContent = perfil.nombre;
   $("userSede").textContent = perfil.sede + (perfil.rol === "admin" ? " · Administrador" : perfil.rol === "oea" ? " · OEA" : "");
   $("userBox").classList.remove("hidden");
+  await cargarDisponibilidad(); escucharDisponibilidad();
 
   // Permisos:
   //  - Reportar OEA: solo personas de La Campana (sede distinta de Formacero).
@@ -233,13 +299,7 @@ $("lnkVolver").onclick = () => { $("formOlvido").classList.add("hidden"); $("for
 $("formOlvido").onsubmit = async (e) => {
   e.preventDefault();
   const btn = e.target.querySelector("button"); btn.disabled = true;
-  const email = normalizarCorreo(new FormData(e.target).get("email"));
-  // Correo compartido: el enlace solo puede cambiar la cuenta principal (la de la 1ª persona),
-  // así que otra persona del correo le cambiaría la contraseña a ella. Lo hace Sistemas.
-  if (((await cuentasRegistradas(email)) || []).length > 1) {
-    btn.disabled = false;
-    return msg($("authMsg"), "Este correo lo usan varias personas. Para no cambiarle la contraseña a otra, pide a Sistemas que te asigne una nueva.", "error");
-  }
+  const email = new FormData(e.target).get("email");
   const { error } = await db.auth.resetPasswordForEmail(email, { redirectTo: location.origin + location.pathname });
   btn.disabled = false;
   if (error) return msg($("authMsg"), error.message.includes("rate limit")
@@ -269,8 +329,14 @@ $("formLogin").onsubmit = async (e) => {
   const correo = normalizarCorreo(f.get("email")), clave = f.get("password");
   const btn = e.target.querySelector("button"); btn.disabled = true;
   msg($("authMsg"), "Ingresando...");
+  try { await ingresar(correo, clave, btn); }
+  catch (err) { btn.disabled = false; msg($("authMsg"), "No se pudo ingresar: " + (err?.message || err) + ". Intenta de nuevo; si sigue igual, avisa a Sistemas.", "error"); }
+};
+
+async function ingresar(correo, clave, btn) {
   let ultimoError = null;
-  const registradas = (await cuentasRegistradas(correo)) || [];
+  let registradas = [];
+  try { registradas = (await conLimite(cuentasRegistradas(correo))) || []; } catch (_) { registradas = []; }
   const cuentas = [correo, ...registradas.filter((c) => c !== correo)];   // primero el correo tal cual
   let sinConfirmar = false;
   for (const cuenta of cuentas) {
@@ -292,7 +358,8 @@ $("formLogin").onsubmit = async (e) => {
     : /invalid login credentials/i.test(m) ? "Correo o contraseña incorrectos"
     : /rate limit|too many/i.test(m) ? "Demasiados intentos. Espera unos minutos e intenta de nuevo."
     : m || "No se pudo ingresar", "error");
-};
+}
+window.APP_OK = true;   // el botón Ingresar ya funciona (lo revisa index.html)
 
 $("formRegistro").onsubmit = async (e) => {
   e.preventDefault();
@@ -413,9 +480,10 @@ $("formTicket").onsubmit = async (e) => {
     adjunto_path, adjunto_nombre,
   }).select().single();
   btn.disabled = false;
+  if (error && /ausente/i.test(error.message)) { cargarDisponibilidad(); return msg($("ticketMsg"), error.message, "error"); }
   if (error) return msg($("ticketMsg"), /desc/i.test(error.message) ? "Describe el problema con un poco más de detalle (mínimo 5 caracteres)."
     : /asunto/i.test(error.message) ? "El asunto debe tener mínimo 3 caracteres." : "Error: " + error.message, "error");
-  e.target.reset(); empresaSugerida(); ayudaSLA();
+  e.target.reset(); empresaSugerida(); ayudaSLA(); pintarDisponibilidad();
   msg($("ticketMsg"), "");
   mostrarWhatsApp(data);
   cargarMisTickets();
@@ -545,7 +613,7 @@ function pintarTablaAdmin() {
     (lista.length ? lista.map((t) => `<tr class="click" data-id="${t.id}">
       <td class="sel-col"><input type="checkbox" data-sel="${t.id}" ${seleccionados.has(t.id) ? "checked" : ""} /></td>
       <td><b>#${t.id}</b></td><td>${fecha(t.creado_en)}</td><td>${badgeEmp(t.empresa)}</td><td>${esc(t.solicitante)}</td><td>${esc(t.sede)}</td>
-      <td>${esc(t.asunto)}${t.adjunto_path ? " 📎" : ""}</td><td>${esc(t.tipo)}</td><td>${badgeP(t.prioridad)}</td><td>${badgeSLA(t)}</td><td>${esc(t.asignado_a)}</td><td>${badgeE(t.estado)}</td></tr>`).join("")
+      <td>${esc(t.asunto)}${t.adjunto_path ? " 📎" : ""}</td><td>${esc(t.tipo)}</td><td>${badgeP(t.prioridad)}</td><td>${badgeSLA(t)}</td><td>${esc(t.asignado_a)}${estaAusente(t.asignado_a) && !cerradoT(t) ? ` <span class="badge disp-no">Ausente</span>` : ""}</td><td>${badgeE(t.estado)}</td></tr>`).join("")
       : `<tr><td colspan="12" class="vacio">No hay tickets con esos filtros</td></tr>`);
   etiquetar($("tablaAdmin"));
   actualizarBotonBorrar();
@@ -615,7 +683,7 @@ function abrirTicket(id) {
       <div class="row">
         <label>Empresa${sel("empresa", EMPRESAS, t.empresa || "La Campana")}</label>
         <label>Tipo${sel("tipo", TIPOS, t.tipo)}</label>
-        <label>Asignado a${sel("asignado_a", TECNICOS, t.asignado_a)}</label>
+        <label>Asignado a<select name="asignado_a">${TECNICOS.map((n) => `<option value="${esc(n)}" ${n === t.asignado_a ? "selected" : ""} ${estaAusente(n) && n !== t.asignado_a ? "disabled" : ""}>${esc(n)}${estaAusente(n) ? " — Ausente" : ""}</option>`).join("")}</select></label>
       </div>
       <label>Solución / respuesta al usuario<textarea name="solucion" rows="4">${esc(t.solucion || "")}</textarea></label>
       <button class="btn btn-red btn-block">Guardar cambios</button>
