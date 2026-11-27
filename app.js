@@ -40,8 +40,9 @@ const cerradoT = (t) => ["Resuelto", "Cerrado"].includes(t.estado);
 function duracion(ms) {
   const h = Math.abs(ms) / 36e5;
   if (h < 1) return `${Math.max(1, Math.round(h * 60))} min`;
-  if (h < 24) return `${Math.round(h)} h`;
-  const d = Math.floor(h / 24), r = Math.round(h % 24);
+  const hr = Math.round(h);   // redondear primero (evita "5 d 24 h")
+  if (hr < 24) return `${hr} h`;
+  const d = Math.floor(hr / 24), r = hr % 24;
   return r ? `${d} d ${r} h` : `${d} d`;
 }
 // clave: a-tiempo | por-vencer | vencido | cumplido | incumplido | sin
@@ -57,7 +58,9 @@ function estadoSLA(t) {
   if (resta < 24 * 36e5) return { clave: "por-vencer", texto: `Vence en ${duracion(resta)}`, vence };
   return { clave: "a-tiempo", texto: `Vence en ${duracion(resta)}`, vence };
 }
-const badgeSLA = (t) => { const s = estadoSLA(t); return s.clave === "sin" ? "—" : `<span class="badge sla-${s.clave}" title="Fecha límite: ${fecha(s.vence)}">${esc(s.texto)}</span>`; };
+const badgeSLA = (t) => { const s = estadoSLA(t); return s.clave === "sin" ? "—" : `<span class="badge sla-${s.clave}" data-tip="${t.id}">${esc(s.texto)}</span>`; };
+// Estado con el comentario del técnico al pasar el mouse (💬 = tiene comentario)
+const badgeEstadoTip = (t) => `<span class="tip-zona" data-tip="${t.id}">${badgeE(t.estado)}${t.solucion ? ` <span class="tip-icono">💬</span>` : ""}</span>`;
 const opciones = (sel, lista, primero) => { sel.innerHTML = (primero ? `<option value="">${primero}</option>` : "") + lista.map((x) => `<option>${esc(x)}</option>`).join(""); };
 function aviso(texto) { const t = $("toast"); t.textContent = texto; t.classList.remove("hidden"); clearTimeout(t._t); t._t = setTimeout(() => t.classList.add("hidden"), 3500); }
 function msg(el, texto, tipo) { el.textContent = texto; el.className = "msg " + (tipo || ""); }
@@ -489,16 +492,42 @@ $("formTicket").onsubmit = async (e) => {
   cargarMisTickets();
 };
 
+// ----- Recuadro con el comentario del técnico (al pasar el mouse por Tiempo de respuesta o Estado) -----
+let misTickets = [];
+function textoTip(t) {
+  const s = estadoSLA(t);
+  return `<div class="tip-titulo">Ticket #${t.id} · ${esc(t.estado)}</div>` +
+    (t.solucion
+      ? `<div class="tip-sub">Comentario de ${esc(t.asignado_a || "el técnico")}:</div><div class="tip-texto">${esc(t.solucion)}</div>`
+      : `<div class="tip-texto tip-vacio">El técnico aún no ha dejado comentarios.</div>`) +
+    `<div class="tip-pie">${s.vence ? `Fecha límite: ${fecha(s.vence)}<br>` : ""}Última actualización: ${fecha(t.actualizado_en || t.creado_en)}</div>`;
+}
+document.addEventListener("mouseover", (e) => {
+  const z = e.target.closest?.("[data-tip]"), tip = $("tip");
+  if (!z) return tip.classList.add("hidden");
+  const id = Number(z.dataset.tip);
+  const t = tickets.find((x) => x.id === id) || misTickets.find((x) => x.id === id);
+  if (!t) return;
+  tip.innerHTML = textoTip(t);
+  tip.classList.remove("hidden");
+  const r = z.getBoundingClientRect(), w = tip.offsetWidth, h = tip.offsetHeight;
+  let x = Math.min(r.left, window.innerWidth - w - 12), y = r.bottom + 8;
+  if (y + h > window.innerHeight - 8) y = r.top - h - 8;   // si no cabe abajo, mostrar arriba
+  tip.style.left = Math.max(8, x) + "px"; tip.style.top = Math.max(8, y) + "px";
+});
+window.addEventListener("scroll", () => $("tip").classList.add("hidden"), true);
+
 async function cargarMisTickets() {
   const { data, error } = await db.from("tickets").select("*").eq("usuario_id", perfil.id).order("creado_en", { ascending: false });
   if (error) return aviso(error.message);
+  misTickets = data;
   $("tablaMisTickets").innerHTML = `<tr><th>No.</th><th>Fecha</th><th>Empresa</th><th>Asunto</th><th>Tipo</th><th>Prioridad</th><th>Respuesta máxima</th><th>Asignado</th><th>Estado</th><th>Adjunto</th><th>Solución</th></tr>` +
     (data.length ? data.map((t) => `<tr>
       <td><b>#${t.id}</b></td><td>${fecha(t.creado_en)}</td><td>${badgeEmp(t.empresa)}</td><td>${esc(t.asunto)}</td><td>${esc(t.tipo)}</td>
       <td>${badgeP(t.prioridad)}</td>
       <td>${fecha(venceTicket(t))}<br>${badgeSLA(t)}</td>
       <td>${esc(t.asignado_a)}${!t.resuelto_en && linkWhatsApp(t) ? `<br><a class="btn-wa mini" href="${linkWhatsApp(t)}" target="_blank" rel="noopener">${ICONO_WA} WhatsApp</a>` : ""}</td>
-      <td>${badgeE(t.estado)}</td>
+      <td>${badgeEstadoTip(t)}</td>
       <td>${linkAdjunto(t)}</td>
       <td>${t.solucion ? esc(t.solucion) + `<br><small>${fecha(t.resuelto_en)}</small>` : "—"}</td></tr>`).join("")
       : `<tr><td colspan="11" class="vacio">Aún no has creado tickets</td></tr>`);
@@ -613,7 +642,7 @@ function pintarTablaAdmin() {
     (lista.length ? lista.map((t) => `<tr class="click" data-id="${t.id}">
       <td class="sel-col"><input type="checkbox" data-sel="${t.id}" ${seleccionados.has(t.id) ? "checked" : ""} /></td>
       <td><b>#${t.id}</b></td><td>${fecha(t.creado_en)}</td><td>${badgeEmp(t.empresa)}</td><td>${esc(t.solicitante)}</td><td>${esc(t.sede)}</td>
-      <td>${esc(t.asunto)}${t.adjunto_path ? " 📎" : ""}</td><td>${esc(t.tipo)}</td><td>${badgeP(t.prioridad)}</td><td>${badgeSLA(t)}</td><td>${esc(t.asignado_a)}${estaAusente(t.asignado_a) && !cerradoT(t) ? ` <span class="badge disp-no">Ausente</span>` : ""}</td><td>${badgeE(t.estado)}</td></tr>`).join("")
+      <td>${esc(t.asunto)}${t.adjunto_path ? " 📎" : ""}</td><td>${esc(t.tipo)}</td><td>${badgeP(t.prioridad)}</td><td>${badgeSLA(t)}</td><td>${esc(t.asignado_a)}${estaAusente(t.asignado_a) && !cerradoT(t) ? ` <span class="badge disp-no">Ausente</span>` : ""}</td><td>${badgeEstadoTip(t)}</td></tr>`).join("")
       : `<tr><td colspan="12" class="vacio">No hay tickets con esos filtros</td></tr>`);
   etiquetar($("tablaAdmin"));
   actualizarBotonBorrar();

@@ -6,7 +6,7 @@
   <title>Mesa de Ayuda | Soporte de Sistemas</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="styles.css?v=20261127" />
+  <link rel="stylesheet" href="styles.css?v=20261128" />
 </head>
 <body>
 
@@ -234,6 +234,7 @@
   </div>
 
   <div class="toast hidden" id="toast"></div>
+  <div class="tip hidden" id="tip"></div>
 
   <!-- Para saber qué falló si la página no arranca en algún equipo -->
   <script>window.ERRORES_CARGA = []; window.addEventListener("error", function (e) { window.ERRORES_CARGA.push(e.message || (e.target && e.target.src) || "error"); }, true);</script>
@@ -241,8 +242,8 @@
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
   <script>window.supabase || document.write('<script src="https://unpkg.com/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"><\/script>');</script>
   <script>window.supabase || document.write('<script src="supabase.min.js"><\/script>');</script>
-  <script src="config.js?v=20261127"></script>
-  <script src="app.js?v=20261127"></script>
+  <script src="config.js?v=20261128"></script>
+  <script src="app.js?v=20261128"></script>
   <script>
     // Si la aplicación no arrancó, avisar en pantalla en vez de que "Ingresar no haga nada"
     if (!window.APP_OK) {
