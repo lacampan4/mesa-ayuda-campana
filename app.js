@@ -468,7 +468,7 @@ $("formTicket").onsubmit = async (e) => {
   // Validar antes de enviar (la base de datos exige asunto ≥ 3 y descripción ≥ 5 caracteres)
   if (f.asunto.trim().length < 3) { btn.disabled = false; return msg($("ticketMsg"), "El asunto debe tener mínimo 3 caracteres.", "error"); }
   if (f.descripcion.trim().length < 5) { btn.disabled = false; return msg($("ticketMsg"), "Describe el problema con un poco más de detalle (mínimo 5 caracteres).", "error"); }
-  const archivo = $("ticketArchivo").files[0];
+  const archivo = await achicarImagen($("ticketArchivo").files[0]);
   let adjunto_path = null, adjunto_nombre = null;
   if (archivo) {
     if (archivo.size > 10 * 1024 * 1024) { btn.disabled = false; return msg($("ticketMsg"), "El archivo pesa más de 10 MB", "error"); }
@@ -537,6 +537,21 @@ $("tablaMisTickets").addEventListener("click", abrirAdjuntoClic);
 
 // ----- Archivos adjuntos de tickets (carpeta privada "adjuntos") -----
 const linkAdjunto = (t) => t.adjunto_path ? `<a class="link-olvido" data-adjunto="${esc(t.adjunto_path)}">📎 Ver archivo</a>` : "—";
+// Las fotos de celular (3-5 MB) se reducen antes de subirlas: cada vez que alguien abre
+// un adjunto se descarga entero y eso cuenta en la cuota de egress de Supabase.
+async function achicarImagen(archivo) {
+  if (!archivo || !/^image\/(jpeg|png|webp|heic|heif)$/.test(archivo.type) || archivo.size < 500 * 1024) return archivo;
+  try {
+    const img = await createImageBitmap(archivo), escala = Math.min(1, 1600 / Math.max(img.width, img.height));
+    const c = document.createElement("canvas");
+    c.width = Math.round(img.width * escala); c.height = Math.round(img.height * escala);
+    c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
+    const blob = await new Promise((ok) => c.toBlob(ok, "image/jpeg", 0.8));
+    if (!blob || blob.size >= archivo.size) return archivo;
+    return new File([blob], archivo.name.replace(/\.[^.]*$/, "") + ".jpg", { type: "image/jpeg" });
+  } catch (_) { return archivo; }   // si el navegador no puede leerla, se sube tal cual
+}
+
 async function abrirAdjuntoClic(e) {
   const a = e.target.closest("[data-adjunto]"); if (!a) return;
   e.stopPropagation();
@@ -909,7 +924,7 @@ $("formReporte").onsubmit = async (e) => {
   e.preventDefault();
   const btn = e.target.querySelector("button"); btn.disabled = true;
   const f = Object.fromEntries(new FormData(e.target));
-  const archivo = $("repArchivo").files[0];
+  const archivo = await achicarImagen($("repArchivo").files[0]);
   let evidencia_path = null, evidencia_nombre = null;
   try {
     if (archivo) {
