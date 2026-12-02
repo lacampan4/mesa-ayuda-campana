@@ -1,5 +1,5 @@
-const SUPABASE_URL = "https://eawsujtnbouigdrnvzmd.supabase.co";
-const SUPABASE_ANON_KEY = "sb_publishable_FuzfJYQFDXDH48Zzh-2F3g_ZioVyVhZ";
+const SUPABASE_URL = "https://pbbwexnczqqfhhkdtlfm.supabase.co";
+const SUPABASE_ANON_KEY = "sb_publishable_HGBlREnP8y1lKF3G8hbcPg_FuGbGtP0";
 
 const SEDES = [
   "PALOQUEMAO",

@@ -596,7 +596,18 @@ $("tablaUsuarios").onclick = (e) => {
 };
 
 // Trae TODOS los tickets por bloques de 1000 (Supabase entrega máximo 1000 por consulta)
-async function cargarTicketsAdmin() {
+// Bajar toda la tabla es lo que gasta la cuota de egress de Supabase (5 GB en el plan gratis).
+// Solo se baja completa al entrar y con el botón "Actualizar"; lo demás trae solo lo que cambió.
+async function cargarTicketsAdmin(soloCambios = false) {
+  if (soloCambios && tickets.length) {
+    const ultimo = tickets.reduce((m, t) => (t.actualizado_en > m ? t.actualizado_en : m), "");
+    const { data, error } = await db.from("tickets").select("*").gte("actualizado_en", ultimo);
+    if (error) return aviso(error.message);
+    data.forEach(guardarTicket);
+    pintarTablaAdmin();
+    $("ultimaActualizacion").textContent = "Actualizado " + new Date().toLocaleTimeString("es-CO", { timeZone: "America/Bogota", timeStyle: "short" });
+    return;
+  }
   const todos = [];
   for (let desde = 0; ; desde += 1000) {
     const { data, error } = await db.from("tickets").select("*").order("creado_en", { ascending: false }).range(desde, desde + 999);
@@ -612,8 +623,12 @@ async function cargarTicketsAdmin() {
 // (pestaña abierta mucho tiempo, PC suspendido, internet que se cae):
 //  - cada 60 segundos, y
 //  - cada vez que vuelves a la pestaña.
-setInterval(() => { if (perfil?.rol === "admin" && !document.hidden) cargarTicketsAdmin(); }, 60000);
-document.addEventListener("visibilitychange", () => { if (!document.hidden && perfil?.rol === "admin") cargarTicketsAdmin(); });
+function guardarTicket(t) {
+  const i = tickets.findIndex((x) => x.id === t.id);
+  if (i >= 0) tickets[i] = t; else tickets.push(t);
+}
+setInterval(() => { if (perfil?.rol === "admin" && !document.hidden) cargarTicketsAdmin(true); }, 60000);
+document.addEventListener("visibilitychange", () => { if (!document.hidden && perfil?.rol === "admin") cargarTicketsAdmin(true); });
 
 const ordenPrioridad = { "Crítica": 0, "Alta": 1, "Media": 2, "Baja": 3 };
 function pintarTablaAdmin() {
@@ -668,7 +683,7 @@ async function eliminarTickets(ids) {
   if (archivos.length) await db.storage.from("adjuntos").remove(archivos);
   ids.forEach((id) => seleccionados.delete(id));
   aviso(data.length === 1 ? `Ticket #${data[0].id} eliminado` : `${data.length} tickets eliminados`);
-  await cargarTicketsAdmin();
+  tickets = tickets.filter((t) => !data.some((d) => d.id === t.id)); pintarTablaAdmin();
   return true;
 }
 ["fBuscar", "fEstado", "fPrioridad", "fTipo", "fTecnico", "fSede", "fEmpresa", "fSLA"].forEach((id) => $(id).addEventListener("input", pintarTablaAdmin));
@@ -726,7 +741,7 @@ function abrirTicket(id) {
     const cambios = Object.fromEntries(new FormData(e.target));
     const { error } = await db.from("tickets").update(cambios).eq("id", t.id);
     if (error) return aviso("Error: " + error.message);
-    aviso(`Ticket #${t.id} actualizado`); cerrarModal(); cargarTicketsAdmin();
+    aviso(`Ticket #${t.id} actualizado`); cerrarModal(); cargarTicketsAdmin(true);
   };
 }
 function cerrarModal() { $("modal").classList.add("hidden"); }
@@ -740,7 +755,10 @@ function escucharTiempoReal() {
   canal = db.channel("tickets-admin")
     .on("postgres_changes", { event: "*", schema: "public", table: "tickets" }, (p) => {
       if (p.eventType === "INSERT") aviso(`Nuevo ticket #${p.new.id} (${p.new.prioridad}) de ${p.new.solicitante}`);
-      cargarTicketsAdmin();
+      // el aviso ya trae la fila: usarla en vez de volver a bajar todos los tickets
+      if (p.eventType === "DELETE") tickets = tickets.filter((t) => t.id !== p.old.id);
+      else guardarTicket(p.new);
+      pintarTablaAdmin();
     }).subscribe((estado) => {
       // si la conexión en tiempo real se cae, volver a conectarla
       if (estado === "CHANNEL_ERROR" || estado === "TIMED_OUT" || estado === "CLOSED") {
