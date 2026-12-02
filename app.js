@@ -610,27 +610,30 @@ $("tablaUsuarios").onclick = (e) => {
   });
 };
 
-// Trae TODOS los tickets por bloques de 1000 (Supabase entrega máximo 1000 por consulta)
-// Bajar toda la tabla es lo que gasta la cuota de egress de Supabase (5 GB en el plan gratis).
-// Solo se baja completa al entrar y con el botón "Actualizar"; lo demás trae solo lo que cambió.
-async function cargarTicketsAdmin(soloCambios = false) {
-  if (soloCambios && tickets.length) {
-    const ultimo = tickets.reduce((m, t) => (t.actualizado_en > m ? t.actualizado_en : m), "");
-    const { data, error } = await db.from("tickets").select("*").gte("actualizado_en", ultimo);
-    if (error) return aviso(error.message);
-    data.forEach(guardarTicket);
-    pintarTablaAdmin();
-    $("ultimaActualizacion").textContent = "Actualizado " + new Date().toLocaleTimeString("es-CO", { timeZone: "America/Bogota", timeStyle: "short" });
-    return;
-  }
+// Supabase entrega máximo 1000 filas por consulta: pedir por bloques
+async function traerTodos(armarConsulta) {
   const todos = [];
   for (let desde = 0; ; desde += 1000) {
-    const { data, error } = await db.from("tickets").select("*").order("creado_en", { ascending: false }).range(desde, desde + 999);
-    if (error) return aviso(error.message);
+    const { data, error } = await armarConsulta().range(desde, desde + 999);
+    if (error) throw error;
     todos.push(...data);
-    if (data.length < 1000) break;
+    if (data.length < 1000) return todos;
   }
-  tickets = todos; pintarTablaAdmin();
+}
+
+// Bajar toda la tabla es lo que gastaba la cuota de egress de Supabase (5 GB en el plan gratis).
+// La lista solo trae los tickets SIN resolver; los resueltos/cerrados se piden únicamente para Informes.
+// Al entrar y con "Actualizar" se trae la lista; lo demás (cada minuto, tiempo real) trae solo lo que cambió.
+let ultimaSync = "";
+async function cargarTicketsAdmin(soloCambios = false) {
+  try {
+    const cambios = soloCambios && ultimaSync && await db.from("tickets").select("*").gte("actualizado_en", ultimaSync);
+    if (cambios?.error) throw cambios.error;
+    const nuevos = cambios ? cambios.data : await traerTodos(() => db.from("tickets").select("*").not("estado", "in", "(Resuelto,Cerrado)").order("creado_en", { ascending: false }).order("id"));
+    if (!soloCambios || !ultimaSync) tickets = [];
+    nuevos.forEach(guardarTicket);
+  } catch (error) { return aviso(error.message); }
+  pintarTablaAdmin();
   $("ultimaActualizacion").textContent = "Actualizado " + new Date().toLocaleTimeString("es-CO", { timeZone: "America/Bogota", timeStyle: "short" });
 }
 
@@ -639,8 +642,9 @@ async function cargarTicketsAdmin(soloCambios = false) {
 //  - cada 60 segundos, y
 //  - cada vez que vuelves a la pestaña.
 function guardarTicket(t) {
-  const i = tickets.findIndex((x) => x.id === t.id);
-  if (i >= 0) tickets[i] = t; else tickets.push(t);
+  if (t.actualizado_en > ultimaSync) ultimaSync = t.actualizado_en;
+  tickets = tickets.filter((x) => x.id !== t.id);
+  if (!cerradoT(t)) tickets.push(t);   // al resolverse sale de la lista
 }
 setInterval(() => { if (perfil?.rol === "admin" && !document.hidden) cargarTicketsAdmin(true); }, 60000);
 document.addEventListener("visibilitychange", () => { if (!document.hidden && perfil?.rol === "admin") cargarTicketsAdmin(true); });
@@ -784,11 +788,15 @@ function escucharTiempoReal() {
 }
 
 // ---------------- INFORMES ----------------
-function ticketsDelPeriodo() {
+// Informes: se piden a la base solo al generarlos, solo del periodo y solo las columnas que usan
+const COLS_INFORME = "id, creado_en, actualizado_en, resuelto_en, empresa, estado, prioridad, tipo, asignado_a, sede";
+async function ticketsDelPeriodo(columnas = COLS_INFORME) {
   const d = $("rDesde").value, h = $("rHasta").value;
-  return tickets.filter((t) => {
-    const f = new Date(t.creado_en);
-    return (!d || f >= new Date(d + "T00:00:00")) && (!h || f <= new Date(h + "T23:59:59"));
+  return traerTodos(() => {
+    let q = db.from("tickets").select(columnas);
+    if (d) q = q.gte("creado_en", new Date(d + "T00:00:00").toISOString());
+    if (h) q = q.lte("creado_en", new Date(h + "T23:59:59").toISOString());
+    return q.order("id");
   });
 }
 
@@ -804,8 +812,9 @@ function grafico(titulo, datos, total) {
     <div class="barra-bg"><div class="barra-fill" style="width:${total ? (v / total) * 100 : 0}%"></div></div></div>`).join("") + `</div>`;
 }
 
-function generarInforme() {
-  const lista = ticketsDelPeriodo();
+async function generarInforme() {
+  let lista;
+  try { lista = await ticketsDelPeriodo(); } catch (error) { return aviso("Error: " + error.message); }
   const total = lista.length;
   const resueltos = lista.filter((t) => t.resuelto_en);
   const pendientes = total - resueltos.length;
@@ -840,11 +849,13 @@ function generarInforme() {
 }
 $("btnInforme").onclick = generarInforme;
 
-$("btnCSV").onclick = () => {
+$("btnCSV").onclick = async () => {
   const cols = ["id", "creado_en", "empresa", "solicitante", "email", "sede", "asunto", "descripcion", "tipo", "prioridad", "asignado_a", "estado", "solucion", "resuelto_en", "vence_en", "sla"];
   const titulos = ["No.", "Fecha creación", "Empresa", "Solicitante", "Correo", "Sede", "Asunto", "Descripción", "Tipo", "Prioridad", "Asignado a", "Estado", "Solución", "Fecha solución", "Fecha límite", "Tiempo de respuesta"];
   const celda = (v) => `"${String(v ?? "").replace(/"/g, '""')}"`;
-  const filas = ticketsDelPeriodo().map((t) => {
+  let lista;
+  try { lista = await ticketsDelPeriodo("*"); } catch (error) { return aviso("Error: " + error.message); }
+  const filas = lista.map((t) => {
     const s = estadoSLA(t);
     const x = { ...t, vence_en: s.vence, sla: s.texto.replace(/[✔✖] /, "") };
     return cols.map((c) => celda(c.endsWith("_en") ? fecha(x[c]) : x[c])).join(";");
