@@ -148,7 +148,19 @@ async function cambiarDisponibilidad(nombre) {
 }
 $("btnMiEstado").onclick = () => { const yo = miTecnico(); if (yo) cambiarDisponibilidad(yo); };
 $("panelDisp").onclick = (e) => { const b = e.target.closest("[data-tecnico]"); if (b) cambiarDisponibilidad(b.dataset.tecnico); };
-// Al volver a la pestaña, refrescar
+let canalDisp = null;
+function escucharDisponibilidad() {
+  if (canalDisp) return;
+  canalDisp = db.channel("tecnicos-estado")
+    .on("postgres_changes", { event: "*", schema: "public", table: "tecnicos_estado" }, () => cargarDisponibilidad())
+    .subscribe((estado) => {
+      if (estado === "CHANNEL_ERROR" || estado === "TIMED_OUT" || estado === "CLOSED") {
+        try { db.removeChannel(canalDisp); } catch (_) {}
+        canalDisp = null; setTimeout(() => { if (perfil) escucharDisponibilidad(); }, 5000);
+      }
+    });
+}
+// Al volver a la pestaña, refrescar (por si el aviso en tiempo real se cortó)
 document.addEventListener("visibilitychange", () => { if (!document.hidden && perfil) cargarDisponibilidad(); });
 opciones($("fEstado"), ESTADOS, "Todos los estados");
 opciones($("fPrioridad"), PRIORIDADES, "Todas las prioridades");
@@ -219,7 +231,7 @@ async function cargarSesion(sesion) {
   $("userName").textContent = perfil.nombre;
   $("userSede").textContent = perfil.sede + (perfil.rol === "admin" ? " · Administrador" : perfil.rol === "oea" ? " · OEA" : "");
   $("userBox").classList.remove("hidden");
-  await cargarDisponibilidad();
+  await cargarDisponibilidad(); escucharDisponibilidad();
 
   // Permisos:
   //  - Reportar OEA: solo personas de La Campana (sede distinta de Formacero).
@@ -233,7 +245,7 @@ async function cargarSesion(sesion) {
       { titulo: "OEA", items: [...(esFormacero ? [] : [["reportes", "Reportar abuso o incidente"]]), ["informeoea", "Informe OEA"]] },
     ], "tickets");
     $("menu").insertAdjacentHTML("beforeend", `<a class="menu-top" data-ir="proyectos">Proyectos</a>`);
-    await cargarTicketsAdmin();
+    await cargarTicketsAdmin(); escucharTiempoReal();
   } else if (perfil.rol === "oea") {
     construirMenu([["nuevo", "Crear ticket"], { titulo: "OEA", items: [["reportes", "Reportar abuso o incidente"], ["informeoea", "Informe OEA"]] }], "nuevo");
   } else if (esFormacero) {
@@ -401,6 +413,7 @@ $("btnSalir").onclick = async () => {
     Object.keys(localStorage).filter((k) => k.startsWith("sb-") && k.includes("auth-token")).forEach((k) => localStorage.removeItem(k));
   } catch (_) {}
   elegirPersona(null);
+  if (canal) { try { db.removeChannel(canal); } catch (_) {} canal = null; }
   cerrarModal(); cerrarSubmenus();
   usuarioActual = null;
   history.replaceState(null, "", location.pathname);
@@ -610,7 +623,7 @@ async function traerTodos(armarConsulta) {
 
 // Bajar toda la tabla es lo que gastaba la cuota de egress de Supabase (5 GB en el plan gratis).
 // La lista solo trae los tickets SIN resolver; los resueltos/cerrados se piden únicamente para Informes.
-// Al entrar y con "Actualizar" se trae la lista; lo demás (cada minuto, al volver a la pestaña) trae solo lo que cambió.
+// Al entrar y con "Actualizar" se trae la lista; lo demás (cada minuto, tiempo real) trae solo lo que cambió.
 let ultimaSync = "";
 async function cargarTicketsAdmin(soloCambios = false) {
   try {
@@ -624,7 +637,8 @@ async function cargarTicketsAdmin(soloCambios = false) {
   $("ultimaActualizacion").textContent = "Actualizado " + new Date().toLocaleTimeString("es-CO", { timeZone: "America/Bogota", timeStyle: "short" });
 }
 
-// Sin Realtime (gastaba casi toda la cuota de egress): la lista se actualiza
+// La lista se mantiene al día aunque el aviso en tiempo real se corte
+// (pestaña abierta mucho tiempo, PC suspendido, internet que se cae):
 //  - cada 60 segundos, y
 //  - cada vez que vuelves a la pestaña.
 function guardarTicket(t) {
@@ -753,6 +767,25 @@ function cerrarModal() { $("modal").classList.add("hidden"); }
 $("modalCerrar").onclick = cerrarModal;
 $("modal").onclick = (e) => { if (e.target.id === "modal") cerrarModal(); };
 
+// ----- Tiempo real: avisar cuando llega un ticket nuevo -----
+let canal = null;
+function escucharTiempoReal() {
+  if (canal) return;
+  canal = db.channel("tickets-admin")
+    .on("postgres_changes", { event: "*", schema: "public", table: "tickets" }, (p) => {
+      if (p.eventType === "INSERT") aviso(`Nuevo ticket #${p.new.id} (${p.new.prioridad}) de ${p.new.solicitante}`);
+      // el aviso ya trae la fila: usarla en vez de volver a bajar todos los tickets
+      if (p.eventType === "DELETE") tickets = tickets.filter((t) => t.id !== p.old.id);
+      else guardarTicket(p.new);
+      pintarTablaAdmin();
+    }).subscribe((estado) => {
+      // si la conexión en tiempo real se cae, volver a conectarla
+      if (estado === "CHANNEL_ERROR" || estado === "TIMED_OUT" || estado === "CLOSED") {
+        try { db.removeChannel(canal); } catch (_) {}
+        canal = null; setTimeout(() => { if (perfil?.rol === "admin") escucharTiempoReal(); }, 5000);
+      }
+    });
+}
 
 // ---------------- INFORMES ----------------
 // Informes: se piden a la base solo al generarlos, solo del periodo y solo las columnas que usan
